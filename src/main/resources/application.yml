@@ -34,6 +34,10 @@ spring:
     config:
       enabled: false
 
+eureka:
+  client:
+    enabled: false   # 로컬에서는 Eureka 없이 실행 (서버는 aws 프로필에서 켠다)
+
 springdoc:
   api-docs:
     enabled: false
@@ -49,6 +53,34 @@ springdoc:
   api-docs:
     enabled: true
   swagger-ui:
+    enabled: true
+---
+spring:
+  config:
+    activate:
+      on-profile: aws
+  datasource:
+    # 서버 env 파일에서 받음 (/home/ubuntu/env/member.env)
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  kafka:
+    listener:
+      auto-startup: false   # 서버에 아직 Kafka 없음. Kafka 준비되면 이 블록 삭제
+
+server:
+  forward-headers-strategy: framework
+
+eureka:
+  client:
+    enabled: true
+    service-url:
+      defaultZone: ${EUREKA_URL:http://eureka:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+springdoc:
+  api-docs:
     enabled: true
 ---
 spring:
