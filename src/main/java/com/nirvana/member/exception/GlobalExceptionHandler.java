@@ -1,7 +1,7 @@
 package com.nirvana.member.exception;
 
 import com.nirvana.member.dto.response.ApiResponse;
-import com.nirvana.member.dto.request.IsoCountryCode;
+import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -29,15 +29,17 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     protected ResponseEntity<Object> handleExceptionInternal(Exception exception, Object body,
             HttpHeaders headers, HttpStatusCode status, WebRequest request) {
         if (exception instanceof MethodArgumentNotValidException invalid) {
-            var errors = invalid.getBindingResult().getFieldErrors();
-            ErrorCode code = !errors.isEmpty() && errors.stream()
-                    .allMatch(error -> IsoCountryCode.class.getSimpleName().equals(error.getCode()))
-                    ? ErrorCode.INVALID_COUNTRY_CODE : ErrorCode.VALIDATION_FAILED;
-            return super.handleExceptionInternal(exception, errorBody(code), headers, code.status(), request);
+            ErrorCode code = ErrorCode.VALIDATION_FAILED;
+            var details = invalid.getBindingResult().getFieldErrors().stream()
+                    .map(error -> new ApiResponse.ErrorDetail(error.getField(),
+                            Objects.requireNonNullElse(error.getDefaultMessage(), code.message())))
+                    .toList();
+            var response = ApiResponse.failure(code.code(), code.message(), MDC.get("traceId"), details);
+            return super.handleExceptionInternal(exception, response, headers, code.status(), request);
         }
         if (exception instanceof MethodArgumentTypeMismatchException
                 || exception instanceof HttpMessageNotReadableException) {
-            ErrorCode code = ErrorCode.VALIDATION_FAILED;
+            ErrorCode code = ErrorCode.INVALID_REQUEST;
             return super.handleExceptionInternal(exception, errorBody(code), headers, code.status(), request);
         }
         return super.handleExceptionInternal(exception, body, headers, status, request);

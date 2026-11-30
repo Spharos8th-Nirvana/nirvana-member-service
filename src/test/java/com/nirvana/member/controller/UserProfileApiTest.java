@@ -1,6 +1,9 @@
 package com.nirvana.member.controller;
 
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.blankOrNullString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.inOrder;
@@ -91,21 +94,46 @@ class UserProfileApiTest {
 
     @Test
     void rejectsMissingFields() throws Exception {
-        expectError(submit("{}"), 400, "VALIDATION_FAILED", "validation-failed");
+        var result = submit("{}")
+                .andExpect(jsonPath("$.error.details[*].field", containsInAnyOrder("name", "nickname")))
+                .andExpect(jsonPath("$.error.details[0].reason", not(blankOrNullString())))
+                .andExpect(jsonPath("$.error.details[1].reason", not(blankOrNullString())));
+        expectError(result, 400, "VALIDATION_FAILED", "validation-failed");
     }
 
     @Test
     void rejectsMalformedCountryCode() throws Exception {
         submit(BODY.replace("kr", "KOR"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.details[0].field").value("countryCode"));
     }
 
     @Test
     void rejectsUnknownIsoCountryCodeBeforeCheckingConflicts() throws Exception {
         when(profiles.countActiveNickname("산책")).thenReturn(1L);
 
-        expectError(submit(BODY.replace("kr", "ZZ")), 400, "INVALID_COUNTRY_CODE", "invalid-country-code");
+        var result = submit(BODY.replace("kr", "ZZ"))
+                .andExpect(jsonPath("$.error.details[0].field").value("countryCode"))
+                .andExpect(jsonPath("$.error.details[0].reason").value("국가 코드를 확인해주세요."));
+        expectError(result, 400, "VALIDATION_FAILED", "invalid-country-code");
+    }
+
+    @Test
+    void rejectsMalformedJson() throws Exception {
+        var result = submit("{").andExpect(jsonPath("$.error.details").doesNotExist());
+        expectError(result, 400, "INVALID_REQUEST", "invalid-request");
+    }
+
+    @Test
+    void rejectsMalformedUserUuid() throws Exception {
+        mvc.perform(post(PATH, "invalid-uuid")
+                        .header(UserProfileController.SERVICE_CREDENTIAL, "example-service-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(BODY))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.error.details").doesNotExist());
     }
 
     @Test
@@ -171,7 +199,8 @@ class UserProfileApiTest {
                         .value(contains(true)))
                 .andExpect(jsonPath(operation + ".requestBody.required").value(true))
                 .andExpect(jsonPath(operation + ".responses['201'].content['application/json']").exists())
-                .andExpect(jsonPath(operation + ".responses['400']").exists())
+                .andExpect(jsonPath(operation + ".responses['400'].description")
+                        .value("VALIDATION_FAILED 또는 INVALID_REQUEST"))
                 .andExpect(jsonPath(operation + ".responses['401']").exists())
                 .andExpect(jsonPath(operation + ".responses['409'].description")
                         .value("PROFILE_ALREADY_EXISTS 또는 NICKNAME_TAKEN"))
