@@ -1,5 +1,6 @@
 package com.nirvana.member.service;
 
+import com.nirvana.member.dto.result.ProfileResult;
 import com.nirvana.member.domain.UserProfile;
 import com.nirvana.member.exception.ErrorCode;
 import com.nirvana.member.exception.ProfileException;
@@ -51,6 +52,13 @@ public class UserProfileService {
                 suffix = (suffix + 1) % NICKNAME_SUFFIX_COUNT;
             }
         }
+    }
+
+    public ProfileResult findActiveProfile(UUID userUuid) {
+        return profiles.findByUserUuidAndDeletedAtIsNull(userUuid.toString())
+                .map(profile -> new ProfileResult(profile.getUserUuid(), profile.getName(),
+                        profile.getNickname(), profile.getCountryCode()))
+                .orElseThrow(() -> new ProfileException(ErrorCode.PROFILE_NOT_FOUND));
     }
 
     public UserProfile create(UUID userUuid, String name, String nickname, String countryCode) {

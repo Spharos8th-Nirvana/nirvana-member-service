@@ -1,0 +1,19 @@
+package com.nirvana.member.controller;
+
+import com.nirvana.member.dto.response.ApiResponse;
+import com.nirvana.member.dto.response.ProfileResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+
+interface MyProfileApi {
+    @Operation(summary = "내 프로필 조회")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "내 프로필"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
+                description = "INVALID_INTERNAL_TOKEN"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "FORBIDDEN"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
+                description = "PROFILE_NOT_FOUND")
+    })
+    ApiResponse<ProfileResponse> get(String token, String userId, String accountType);
+}
