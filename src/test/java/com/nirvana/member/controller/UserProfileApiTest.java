@@ -15,9 +15,21 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
 import com.nirvana.member.domain.UserProfile;
 import com.nirvana.member.repository.UserProfileRepository;
 import java.sql.SQLException;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.Date;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,6 +42,8 @@ import org.springframework.http.MediaType;
 import org.springframework.restdocs.RestDocumentationContextProvider;
 import org.springframework.restdocs.RestDocumentationExtension;
 import org.springframework.restdocs.templates.TemplateFormats;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -51,6 +65,9 @@ import org.springframework.web.context.WebApplicationContext;
 class UserProfileApiTest {
     private static final UUID USER_UUID = UUID.fromString("74497355-d7cb-494f-8220-e9eb186c1e8c");
     private static final String PATH = "/internal/profiles/{userUuid}";
+    private static final String MY_PROFILE_PATH = "/api/v1/profiles/me";
+    private static final String GATEWAY_KEY_ID = "test-gateway";
+    private static final RSAKey GATEWAY_KEY = gatewayKey();
     private static final String BODY = """
             {"name":"테스트 회원","nickname":"산책","countryCode":"kr"}
             """;
@@ -68,6 +85,13 @@ class UserProfileApiTest {
     private PlatformTransactionManager transactionManager;
 
     private MockMvc mvc;
+
+    @DynamicPropertySource
+    static void configureGatewayKey(DynamicPropertyRegistry properties) throws JOSEException {
+        String publicKey = Base64.getEncoder().encodeToString(GATEWAY_KEY.toRSAPublicKey().getEncoded());
+        properties.add("member.access.gateway-key-id", () -> GATEWAY_KEY_ID);
+        properties.add("member.access.gateway-public-key", () -> publicKey);
+    }
 
     @BeforeEach
     void setUp(RestDocumentationContextProvider restDocumentation) {
@@ -212,6 +236,101 @@ class UserProfileApiTest {
                 .header(UserProfileController.SERVICE_CREDENTIAL, "example-service-token")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body));
+    }
+
+    @Test
+    void readsOwnActiveProfile() throws Exception {
+        when(profiles.findByUserUuidAndDeletedAtIsNull(USER_UUID.toString()))
+                .thenReturn(Optional.of(new UserProfile(USER_UUID, "테스트 회원", "산책", "KR")));
+
+        queryMyProfile("USER", "member-service", Instant.now())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.userUuid").value(USER_UUID.toString()))
+                .andExpect(jsonPath("$.data.nickname").value("산책"));
+    }
+
+    @Test
+    void exposesMyProfileOpenApi() throws Exception {
+        applicationMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/v1/profiles/me'].get.responses['404'].description")
+                        .value("PROFILE_NOT_FOUND"));
+    }
+
+    @Test
+    void reportsMissingActiveProfile() throws Exception {
+        queryMyProfile("USER", "member-service", Instant.now())
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("PROFILE_NOT_FOUND"));
+    }
+
+    @Test
+    void rejectsMissingGatewayToken() throws Exception {
+        mvc.perform(get(MY_PROFILE_PATH))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INTERNAL_TOKEN"));
+    }
+
+    @Test
+    void rejectsExpiredAndMisdirectedGatewayTokens() throws Exception {
+        queryMyProfile("USER", "member-service", Instant.now().minusSeconds(61))
+                .andExpect(status().isUnauthorized());
+        queryMyProfile("USER", "auth-service", Instant.now())
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void rejectsOperatorFromMemberProfile() throws Exception {
+        queryMyProfile("OPERATOR", "member-service", Instant.now())
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void rejectsForgedSignatureAndMismatchedIdentity() throws Exception {
+        String token = signedToken("USER", "member-service", Instant.now(), gatewayKey());
+        mvc.perform(get(MY_PROFILE_PATH)
+                        .header("X-Internal-Token", token)
+                        .header("X-User-Id", USER_UUID.toString())
+                        .header("X-Account-Type", "USER"))
+                .andExpect(status().isUnauthorized());
+
+        mvc.perform(get(MY_PROFILE_PATH)
+                        .header("X-Internal-Token", signedToken("USER", "member-service", Instant.now(), GATEWAY_KEY))
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-Account-Type", "USER"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private ResultActions queryMyProfile(String accountType, String audience, Instant issuedAt) throws Exception {
+        return mvc.perform(get(MY_PROFILE_PATH)
+                .header("X-Internal-Token", signedToken(accountType, audience, issuedAt, GATEWAY_KEY))
+                .header("X-User-Id", USER_UUID.toString())
+                .header("X-Account-Type", accountType));
+    }
+
+    private static String signedToken(String accountType, String audience, Instant issuedAt,
+            RSAKey key) throws Exception {
+        var claims = new JWTClaimsSet.Builder()
+                .issuer("gateway")
+                .audience(audience)
+                .subject(USER_UUID.toString())
+                .claim("accountType", accountType)
+                .jwtID(UUID.randomUUID().toString())
+                .issueTime(Date.from(issuedAt))
+                .expirationTime(Date.from(issuedAt.plusSeconds(60)))
+                .build();
+        var token = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(GATEWAY_KEY_ID).build(), claims);
+        token.sign(new RSASSASigner(key));
+        return token.serialize();
+    }
+
+    private static RSAKey gatewayKey() {
+        try {
+            return new RSAKeyGenerator(2048).generate();
+        } catch (JOSEException exception) {
+            throw new IllegalStateException("Cannot generate the test Gateway key", exception);
+        }
     }
 
     private void rejectInsertWithDuplicateNickname() {

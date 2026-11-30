@@ -2,6 +2,9 @@ server:
   port: ${SERVER_PORT:8082}
 
 member:
+  access:
+    gateway-public-key: ${MEMBER_GATEWAY_PUBLIC_KEY:}
+    gateway-key-id: ${MEMBER_GATEWAY_KEY_ID:}
   profile-events:
     topic: ${AUTH_USER_TOPIC:nirvana.auth.user}
     completed-topic: ${MEMBER_PROFILE_COMPLETED_TOPIC:nirvana.member.profile-created}
