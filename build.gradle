@@ -63,6 +63,7 @@ def restDocs = tasks.register('restDocs') {
             'created': '201 프로필 생성',
             'validation-failed': '400 입력값 검증 실패',
             'invalid-country-code': '400 지원하지 않는 국가 코드',
+            'invalid-request': '400 잘못된 요청 형식',
             'authentication-required': '401 서비스 인증 실패',
             'profile-already-exists': '409 같은 UUID의 프로필 존재',
             'nickname-taken': '409 닉네임 중복',

@@ -16,7 +16,7 @@ interface UserProfileApi {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201",
                 description = "프로필 생성 완료", useReturnTypeSchema = true),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
-                description = "VALIDATION_FAILED 또는 INVALID_COUNTRY_CODE",
+                description = "VALIDATION_FAILED 또는 INVALID_REQUEST",
                 content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
                 description = "AUTHENTICATION_REQUIRED",
