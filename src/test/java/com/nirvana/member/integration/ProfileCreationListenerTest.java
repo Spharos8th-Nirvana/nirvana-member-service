@@ -59,7 +59,7 @@ class ProfileCreationListenerTest {
 
         verify(profiles).saveAndFlush(argThat(profile -> profile.getUserUuid().toString().equals(USER_UUID)
                 && profile.getName().equals("테스트 회원") && profile.getCountryCode().equals("KR")
-                && profile.getNickname().matches("회원-[0-9a-f]{16}")));
+                && profile.getNickname().matches("순례자[0-9]{6}")));
         verify(profiles, times(3)).existsByUserUuid(USER_UUID);
         verify(profiles).countActiveNickname(anyString());
     }
