@@ -49,6 +49,12 @@ Config Repo 연결 시 서비스 설정 파일 이름: `member-service.yml` (파
 
 Member에 Gateway RSA 공개키(PEM 또는 Base64 인코딩한 X.509 공개키)와 키 식별자를 `member.access.gateway-public-key`와 `member.access.gateway-key-id`로 설정합니다. 환경변수는 각각 `MEMBER_GATEWAY_PUBLIC_KEY`, `MEMBER_GATEWAY_KEY_ID`입니다.
 
+## Community용 닉네임 조회 API
+
+`GET /internal/profiles/{userUuid}/nickname`은 Community가 Member에 직접 호출합니다. 요청의 `X-Internal-Token`은 Community가 RS256으로 서명하며, 발급자는 `community-service`, 대상은 `member-service`입니다. 성공 응답의 `data`에는 `userUuid`와 `nickname`이 들어갑니다. 활성 프로필이 없으면 `404 PROFILE_NOT_FOUND`를 반환합니다.
+
+Member에 Community RSA 공개키(PEM 또는 Base64 인코딩한 X.509 공개키)와 키 식별자를 `MEMBER_COMMUNITY_PUBLIC_KEY`, `MEMBER_COMMUNITY_KEY_ID`로 설정합니다.
+
 ## 일반 회원 프로필 생성 API
 
 내부 HTTP API `POST /internal/profiles/{userUuid}`는 `X-Member-Service-Token` 헤더를 받습니다. 토큰은 Member의 `MEMBER_ACCESS_AUTH_SECRET`과 일치해야 합니다. 본문에는 `name`, `nickname`, 선택 항목 `countryCode`를 JSON으로 보냅니다. 생성에 성공하면 같은 UUID의 프로필과 함께 `201 Created`를 반환합니다.

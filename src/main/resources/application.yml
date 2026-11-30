@@ -1,20 +1,31 @@
+# 공통 설정
+# Member HTTP 포트
 server:
   port: ${SERVER_PORT:8082}
 
 member:
+  # 내부 토큰 검증 설정. 각 호출 서비스의 RSA 공개키와 토큰 헤더의 키 ID(kid)를 지정한다.
   access:
+    # Gateway가 전달하는 일반 회원 요청용. 내 프로필 조회와 닉네임 사용 가능 확인에 사용한다.
     gateway-public-key: ${MEMBER_GATEWAY_PUBLIC_KEY:}
     gateway-key-id: ${MEMBER_GATEWAY_KEY_ID:}
+    # Community가 글·댓글 작성 시 직접 호출하는 회원 UUID 기반 닉네임 조회용.
+    community-public-key: ${MEMBER_COMMUNITY_PUBLIC_KEY:}
+    community-key-id: ${MEMBER_COMMUNITY_KEY_ID:}
+  # 가입 프로필 생성 요청을 받는 토픽, 생성 완료를 보내는 토픽, 요청을 소비하는 그룹
   profile-events:
     topic: ${AUTH_USER_TOPIC:nirvana.auth.user}
     completed-topic: ${MEMBER_PROFILE_COMPLETED_TOPIC:nirvana.member.profile-created}
     group-id: ${MEMBER_PROFILE_EVENT_GROUP_ID:member-profile-creation}
 
 spring:
+  # 서비스 이름. 내부 토큰의 대상(aud) 검증에도 사용한다.
   application:
     name: member-service
+  # Kafka 브로커와 메시지 발행·수신 설정
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    # 발행 직렬화, 브로커 확인 응답, 요청·전송 타임아웃
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
@@ -23,39 +34,48 @@ spring:
         "[max.block.ms]": 2000
         "[request.timeout.ms]": 3000
         "[delivery.timeout.ms]": 6000
+    # 소비 시작 위치, 오프셋 자동 커밋 여부, 역직렬화
     consumer:
       auto-offset-reset: earliest
       enable-auto-commit: false
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    # 레코드 단위 오프셋 커밋
     listener:
       ack-mode: record
+  # 기본 MySQL 접속 정보
   datasource:
     url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:13306}/nirvana_member
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD}
+  # JPA 설정. 스키마 자동 변경을 끄고 엔티티에 지정한 이름을 사용한다.
   jpa:
     open-in-view: false
     hibernate:
       ddl-auto: none
       naming:
         physical-strategy: org.hibernate.boot.model.naming.PhysicalNamingStrategyStandardImpl
+  # 명시적으로 활성화한 프로필이 없으면 local 사용
   profiles:
     default: local
+  # 기본값은 Config Server 비활성화
   cloud:
     config:
       enabled: false
 
+# 기본값은 Eureka 비활성화
 eureka:
   client:
     enabled: false   # 로컬에서는 Eureka 없이 실행 (서버는 aws 프로필에서 켠다)
 
+# 기본값은 OpenAPI 문서와 Swagger UI 비활성화
 springdoc:
   api-docs:
     enabled: false
   swagger-ui:
     enabled: false
 ---
+# local 프로필. 개발 중 OpenAPI 문서와 Swagger UI 사용
 spring:
   config:
     activate:
@@ -67,6 +87,7 @@ springdoc:
   swagger-ui:
     enabled: true
 ---
+# aws 프로필. 배포 환경의 DB와 Eureka를 사용
 spring:
   config:
     activate:
@@ -80,9 +101,11 @@ spring:
     listener:
       auto-startup: false   # 서버에 아직 Kafka 없음. Kafka 준비되면 이 블록 삭제
 
+# 프록시가 전달한 요청 주소 정보 처리
 server:
   forward-headers-strategy: framework
 
+# Eureka에 Member 등록. 서비스 주소는 배포 환경에서 지정
 eureka:
   client:
     enabled: true
@@ -91,10 +114,12 @@ eureka:
   instance:
     prefer-ip-address: true
 
+# aws에서는 OpenAPI 문서 사용
 springdoc:
   api-docs:
     enabled: true
 ---
+# config-server 프로필. 중앙 설정을 불러올 때 활성화
 spring:
   config:
     activate:
