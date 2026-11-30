@@ -66,6 +66,7 @@ class UserProfileApiTest {
     private static final UUID USER_UUID = UUID.fromString("74497355-d7cb-494f-8220-e9eb186c1e8c");
     private static final String PATH = "/internal/profiles/{userUuid}";
     private static final String MY_PROFILE_PATH = "/api/v1/profiles/me";
+    private static final String NICKNAME_AVAILABILITY_PATH = "/api/v1/profiles/nickname-availability";
     private static final String GATEWAY_KEY_ID = "test-gateway";
     private static final RSAKey GATEWAY_KEY = gatewayKey();
     private static final String BODY = """
@@ -300,6 +301,57 @@ class UserProfileApiTest {
                         .header("X-User-Id", UUID.randomUUID().toString())
                         .header("X-Account-Type", "USER"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void checksAvailabilityAfterTrimmingNickname() throws Exception {
+        when(profiles.countActiveNickname("산책")).thenReturn(1L);
+
+        checkNickname("USER", "  산책  ")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.available").value(false));
+        checkNickname("USER", "  새닉네임  ")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.available").value(true));
+    }
+
+    @Test
+    void rejectsBlankAndTooLongNicknamesForAvailability() throws Exception {
+        checkNickname("USER", "   ")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.details[0].field").value("nickname"));
+        checkNickname("USER", "가".repeat(31))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    void requiresGeneralMemberForNicknameAvailability() throws Exception {
+        mvc.perform(post(NICKNAME_AVAILABILITY_PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\":\"산책\"}"))
+                .andExpect(status().isUnauthorized());
+        checkNickname("OPERATOR", "산책")
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void exposesNicknameAvailabilityOpenApi() throws Exception {
+        String operation = "$.paths['/api/v1/profiles/nickname-availability'].post";
+        applicationMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(operation + ".summary").value("닉네임 사용 가능 확인"))
+                .andExpect(jsonPath(operation + ".requestBody.required").value(true));
+    }
+
+    private ResultActions checkNickname(String accountType, String nickname) throws Exception {
+        return mvc.perform(post(NICKNAME_AVAILABILITY_PATH)
+                .header("X-Internal-Token", signedToken(accountType, "member-service", Instant.now(), GATEWAY_KEY))
+                .header("X-User-Id", USER_UUID.toString())
+                .header("X-Account-Type", accountType)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"nickname\":\"%s\"}".formatted(nickname)));
     }
 
     private ResultActions queryMyProfile(String accountType, String audience, Instant issuedAt) throws Exception {

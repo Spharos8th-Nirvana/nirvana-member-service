@@ -1,10 +1,15 @@
 package com.nirvana.member.controller;
 
+import com.nirvana.member.dto.request.NicknameAvailabilityRequest;
 import com.nirvana.member.dto.response.ApiResponse;
+import com.nirvana.member.dto.response.NicknameAvailabilityResponse;
 import com.nirvana.member.dto.response.ProfileResponse;
 import com.nirvana.member.service.UserProfileService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -23,5 +28,16 @@ class MyProfileController implements MyProfileApi {
         var profile = profiles.findActiveProfile(access.requireUser(token, userId, accountType));
         return ApiResponse.ok(new ProfileResponse(
                 profile.userUuid(), profile.name(), profile.nickname(), profile.countryCode()));
+    }
+
+    @Override
+    @PostMapping("/api/v1/profiles/nickname-availability")
+    public ApiResponse<NicknameAvailabilityResponse> checkNickname(
+            @RequestHeader(name = "X-Internal-Token", required = false) String token,
+            @RequestHeader(name = "X-User-Id", required = false) String userId,
+            @RequestHeader(name = "X-Account-Type", required = false) String accountType,
+            @Valid @RequestBody NicknameAvailabilityRequest request) {
+        access.requireUser(token, userId, accountType);
+        return ApiResponse.ok(new NicknameAvailabilityResponse(profiles.isNicknameAvailable(request.nickname())));
     }
 }
