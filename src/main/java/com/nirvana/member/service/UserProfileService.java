@@ -5,7 +5,9 @@ import com.nirvana.member.exception.ErrorCode;
 import com.nirvana.member.exception.ProfileException;
 import com.nirvana.member.repository.UserProfileRepository;
 import java.sql.SQLException;
+import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Pattern;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -17,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class UserProfileService {
     private static final int MYSQL_DUPLICATE_KEY = 1062;
     private static final int DEFAULT_NICKNAME_ATTEMPTS = 5;
+    private static final int NICKNAME_SUFFIX_COUNT = 1_000_000;
     private static final Pattern PROFILE_UNIQUE_KEY =
             Pattern.compile("[.']UK_userProfiles_userUuid'$");
     private static final Pattern NICKNAME_UNIQUE_KEY =
@@ -32,8 +35,9 @@ public class UserProfileService {
     }
 
     public void createFromSignup(UUID userUuid, String name, String countryCode) {
+        int suffix = ThreadLocalRandom.current().nextInt(NICKNAME_SUFFIX_COUNT);
         for (int attempt = 1; attempt <= DEFAULT_NICKNAME_ATTEMPTS; attempt++) {
-            String nickname = "회원-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+            String nickname = String.format(Locale.ROOT, "순례자%06d", suffix);
             try {
                 create(userUuid, name, nickname, countryCode);
                 return;
@@ -44,6 +48,7 @@ public class UserProfileService {
                 if (exception.errorCode() != ErrorCode.NICKNAME_TAKEN || attempt == DEFAULT_NICKNAME_ATTEMPTS) {
                     throw exception;
                 }
+                suffix = (suffix + 1) % NICKNAME_SUFFIX_COUNT;
             }
         }
     }
