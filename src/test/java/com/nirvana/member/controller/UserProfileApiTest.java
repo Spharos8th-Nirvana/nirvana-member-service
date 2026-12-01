@@ -7,6 +7,8 @@ import static org.hamcrest.Matchers.blankOrNullString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.restdocs.mockmvc.MockMvcRestDocumentation.document;
 import static org.springframework.restdocs.mockmvc.MockMvcRestDocumentation.documentationConfiguration;
@@ -23,12 +25,16 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import com.nirvana.member.domain.FavoriteTargetType;
 import com.nirvana.member.domain.UserProfile;
+import com.nirvana.member.repository.FavoriteRepository;
 import com.nirvana.member.repository.UserProfileRepository;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -73,6 +79,9 @@ class UserProfileApiTest {
     private static final String BODY = """
             {"name":"테스트 회원","nickname":"산책","countryCode":"kr"}
             """;
+    private static final String FAVORITE_STATUS_PATH = "/api/v1/favorites/status";
+    private static final UUID TEMPLE_UUID = UUID.fromString("61373043-9d01-4d6b-82e7-f2e460af20fe");
+    private static final UUID OTHER_TEMPLE_UUID = UUID.fromString("3a55512b-2cfd-4d5e-afb1-2760581d6b7f");
 
     @Autowired
     private WebApplicationContext context;
@@ -82,6 +91,9 @@ class UserProfileApiTest {
 
     @MockitoBean
     private UserProfileRepository profiles;
+
+    @MockitoBean
+    private FavoriteRepository favorites;
 
     @MockitoBean
     private PlatformTransactionManager transactionManager;
@@ -116,6 +128,67 @@ class UserProfileApiTest {
                 .andExpect(jsonPath("$.data.nickname").value("산책"))
                 .andExpect(jsonPath("$.data.countryCode").value("KR"))
                 .andDo(document("profiles/created"));
+    }
+
+    @Test
+    void returnsFavoriteStatusInRequestOrderUsingOneScopedLookup() throws Exception {
+        var ids = List.of(TEMPLE_UUID.toString(), OTHER_TEMPLE_UUID.toString());
+        when(favorites.findFavoritedTargetUuids(USER_UUID.toString(), FavoriteTargetType.TEMPLE, ids))
+                .thenReturn(List.of(TEMPLE_UUID.toString()));
+
+        favoriteStatus("USER", "TEMPLE", String.join(",", ids))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].targetUuid").value(ids.get(0)))
+                .andExpect(jsonPath("$.data.items[0].favorited").value(true))
+                .andExpect(jsonPath("$.data.items[1].targetUuid").value(ids.get(1)))
+                .andExpect(jsonPath("$.data.items[1].favorited").value(false));
+
+        verify(favorites).findFavoritedTargetUuids(USER_UUID.toString(), FavoriteTargetType.TEMPLE, ids);
+    }
+
+    @Test
+    void rejectsInvalidFavoriteStatusParameters() throws Exception {
+        favoriteStatus("USER", "INVALID", TEMPLE_UUID.toString())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        favoriteStatus("USER", "TEMPLE", "invalid-uuid")
+                .andExpect(status().isBadRequest());
+        favoriteStatus("USER", "TEMPLE", "")
+                .andExpect(status().isBadRequest());
+        favoriteStatus("USER", "TEMPLE", String.join(",", Collections.nCopies(51, TEMPLE_UUID.toString())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.details[0].field").value("targetUuids"));
+
+        verifyNoInteractions(favorites);
+    }
+
+    @Test
+    void requiresGeneralMemberForFavoriteStatus() throws Exception {
+        mvc.perform(get(FAVORITE_STATUS_PATH).param("targetType", "TEMPLE").param("targetUuids", TEMPLE_UUID.toString()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INTERNAL_TOKEN"));
+        favoriteStatus("OPERATOR", "TEMPLE", TEMPLE_UUID.toString())
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(favorites);
+    }
+
+    @Test
+    void documentsFavoriteStatusQueryParametersInOpenApi() throws Exception {
+        String operation = "$.paths['/api/v1/favorites/status'].get";
+        applicationMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(operation + ".parameters[?(@.name == 'targetType')].in").value(contains("query")))
+                .andExpect(jsonPath(operation + ".parameters[?(@.name == 'targetUuids')].in").value(contains("query")));
+    }
+
+    private ResultActions favoriteStatus(String accountType, String targetType, String targetUuids) throws Exception {
+        return mvc.perform(get(FAVORITE_STATUS_PATH)
+                .header("X-Internal-Token", signedToken(accountType, "member-service", Instant.now(), GATEWAY_KEY))
+                .header("X-User-Id", USER_UUID.toString())
+                .header("X-Account-Type", accountType)
+                .param("targetType", targetType)
+                .param("targetUuids", targetUuids));
     }
 
     @Test
