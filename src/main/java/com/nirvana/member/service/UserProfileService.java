@@ -61,6 +61,10 @@ public class UserProfileService {
                 .orElseThrow(() -> new ProfileException(ErrorCode.PROFILE_NOT_FOUND));
     }
 
+    public boolean isNicknameAvailable(String nickname) {
+        return profiles.countActiveNickname(nickname.strip()) == 0;
+    }
+
     public UserProfile create(UUID userUuid, String name, String nickname, String countryCode) {
         String normalizedNickname = nickname.strip();
         try {
