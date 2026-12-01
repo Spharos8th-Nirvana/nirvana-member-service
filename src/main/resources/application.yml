@@ -4,11 +4,10 @@ server:
   port: ${SERVER_PORT:8082}
 
 member:
-  # Gateway 내부 토큰 검증에 사용할 RSA 공개키와 토큰 헤더의 키 ID(kid).
   access:
-    # Gateway가 전달하는 일반 회원 요청용. 내 프로필 조회와 닉네임 사용 가능 확인에 사용한다.
-    gateway-public-key: ${MEMBER_GATEWAY_PUBLIC_KEY:}
-    gateway-key-id: ${MEMBER_GATEWAY_KEY_ID:}
+    # Gateway가 X-Internal-Token으로 보내는 공유 시크릿(결정 34). 모든 서비스 공통 값이며 32자 이상.
+    # 비어 있으면 Gateway를 거치는 회원 API(내 프로필, 닉네임 확인, 즐겨찾기)는 모두 401이다.
+    internal-token-secret: ${INTERNAL_TOKEN_SECRET:}
   # 가입 프로필 생성 요청을 받는 토픽, 생성 완료를 보내는 토픽, 요청을 소비하는 그룹
   profile-events:
     topic: ${AUTH_USER_TOPIC:nirvana.auth.user}
