@@ -51,9 +51,9 @@ Member에 Gateway RSA 공개키(PEM 또는 Base64 인코딩한 X.509 공개키)�
 
 ## Community용 닉네임 조회 API
 
-`GET /internal/profiles/{userUuid}/nickname`은 Community가 Member에 직접 호출합니다. 요청의 `X-Internal-Token`은 Community가 RS256으로 서명하며, 발급자는 `community-service`, 대상은 `member-service`입니다. 성공 응답의 `data`에는 `userUuid`와 `nickname`이 들어갑니다. 활성 프로필이 없으면 `404 PROFILE_NOT_FOUND`를 반환합니다.
+`GET /internal/profiles/{userUuid}/nickname`은 Community가 내부망에서 Member에 직접 호출합니다. 성공 응답의 `data`에는 `userUuid`와 `nickname`이 들어갑니다. 잘못된 UUID 형식은 `400 INVALID_REQUEST`, 활성 프로필이 없으면 `404 PROFILE_NOT_FOUND`를 반환합니다.
 
-Member에 Community RSA 공개키(PEM 또는 Base64 인코딩한 X.509 공개키)와 키 식별자를 `MEMBER_COMMUNITY_PUBLIC_KEY`, `MEMBER_COMMUNITY_KEY_ID`로 설정합니다.
+이 조회는 서비스 인증 없이 동작합니다. 배포 환경에서는 Member 포트에 대한 직접 접근을 내부망에 한정하고, Gateway의 공개 라우트로 `/internal/**`에 접근할 수 없도록 설정합니다.
 
 ## 일반 회원 프로필 생성 API
 

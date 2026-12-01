@@ -25,7 +25,6 @@ class UserProfileController implements UserProfileApi {
 
     private final UserProfileService profiles;
     private final ProfileAccess access;
-    private final InternalTokenVerifier tokens;
 
     @Override
     @PostMapping(path = "/internal/profiles/{userUuid}", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -41,10 +40,7 @@ class UserProfileController implements UserProfileApi {
 
     @Override
     @GetMapping("/internal/profiles/{userUuid}/nickname")
-    public ApiResponse<ProfileNicknameResponse> getNickname(
-            @RequestHeader(name = "X-Internal-Token", required = false) String token,
-            @PathVariable("userUuid") UUID userUuid) {
-        tokens.verify(token, "community-service");
+    public ApiResponse<ProfileNicknameResponse> getNickname(@PathVariable("userUuid") UUID userUuid) {
         var profile = profiles.findActiveProfile(userUuid);
         return ApiResponse.ok(new ProfileNicknameResponse(profile.userUuid(), profile.nickname()));
     }

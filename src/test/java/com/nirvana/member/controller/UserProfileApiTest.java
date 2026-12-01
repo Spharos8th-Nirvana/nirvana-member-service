@@ -68,8 +68,6 @@ class UserProfileApiTest {
     private static final String MY_PROFILE_PATH = "/api/v1/profiles/me";
     private static final String GATEWAY_KEY_ID = "test-gateway";
     private static final RSAKey GATEWAY_KEY = gatewayKey();
-    private static final String COMMUNITY_KEY_ID = "test-community";
-    private static final RSAKey COMMUNITY_KEY = gatewayKey();
     private static final String INTERNAL_NICKNAME_PATH = "/internal/profiles/{userUuid}/nickname";
     private static final String BODY = """
             {"name":"테스트 회원","nickname":"산책","countryCode":"kr"}
@@ -94,9 +92,6 @@ class UserProfileApiTest {
         String publicKey = Base64.getEncoder().encodeToString(GATEWAY_KEY.toRSAPublicKey().getEncoded());
         properties.add("member.access.gateway-key-id", () -> GATEWAY_KEY_ID);
         properties.add("member.access.gateway-public-key", () -> publicKey);
-        String communityPublicKey = Base64.getEncoder().encodeToString(COMMUNITY_KEY.toRSAPublicKey().getEncoded());
-        properties.add("member.access.community-key-id", () -> COMMUNITY_KEY_ID);
-        properties.add("member.access.community-public-key", () -> communityPublicKey);
     }
 
     @BeforeEach
@@ -340,12 +335,11 @@ class UserProfileApiTest {
     }
 
     @Test
-    void exposesOnlyUuidAndNicknameToCommunity() throws Exception {
+    void returnsOnlyUuidAndNicknameWithoutServiceToken() throws Exception {
         when(profiles.findByUserUuidAndDeletedAtIsNull(USER_UUID.toString()))
                 .thenReturn(Optional.of(new UserProfile(USER_UUID, "테스트 회원", "산책", "KR")));
 
-        mvc.perform(get(INTERNAL_NICKNAME_PATH, USER_UUID)
-                        .header("X-Internal-Token", communityToken("member-service", COMMUNITY_KEY)))
+        mvc.perform(get(INTERNAL_NICKNAME_PATH, USER_UUID))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.userUuid").value(USER_UUID.toString()))
                 .andExpect(jsonPath("$.data.nickname").value("산책"))
@@ -355,26 +349,16 @@ class UserProfileApiTest {
 
     @Test
     void reportsMissingNicknameWhenNoActiveProfileExists() throws Exception {
-        mvc.perform(get(INTERNAL_NICKNAME_PATH, USER_UUID)
-                        .header("X-Internal-Token", communityToken("member-service", COMMUNITY_KEY)))
+        mvc.perform(get(INTERNAL_NICKNAME_PATH, USER_UUID))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("PROFILE_NOT_FOUND"));
     }
 
     @Test
-    void rejectsInvalidCommunityTokensAndForbidsGatewayToken() throws Exception {
-        mvc.perform(get(INTERNAL_NICKNAME_PATH, USER_UUID)
-                        .header("X-Internal-Token", communityToken("auth-service", COMMUNITY_KEY)))
-                .andExpect(status().isUnauthorized());
-        mvc.perform(get(INTERNAL_NICKNAME_PATH, USER_UUID)
-                        .header("X-Internal-Token", communityToken("member-service", GATEWAY_KEY)))
-                .andExpect(status().isUnauthorized());
-        mvc.perform(get(INTERNAL_NICKNAME_PATH, USER_UUID))
-                .andExpect(status().isUnauthorized());
-        mvc.perform(get(INTERNAL_NICKNAME_PATH, USER_UUID)
-                        .header("X-Internal-Token", signedToken("USER", "member-service", Instant.now(), GATEWAY_KEY)))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+    void rejectsMalformedUuidForInternalNickname() throws Exception {
+        mvc.perform(get(INTERNAL_NICKNAME_PATH, "invalid-uuid"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
     }
 
     @Test
@@ -383,20 +367,6 @@ class UserProfileApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['/internal/profiles/{userUuid}/nickname'].get.responses['404'].description")
                         .value("PROFILE_NOT_FOUND"));
-    }
-
-    private static String communityToken(String audience, RSAKey key) throws JOSEException {
-        var now = Instant.now();
-        var claims = new JWTClaimsSet.Builder()
-                .issuer("community-service")
-                .audience(audience)
-                .jwtID(UUID.randomUUID().toString())
-                .issueTime(Date.from(now))
-                .expirationTime(Date.from(now.plusSeconds(60)))
-                .build();
-        var token = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(COMMUNITY_KEY_ID).build(), claims);
-        token.sign(new RSASSASigner(key));
-        return token.serialize();
     }
 
     private void rejectInsertWithDuplicateNickname() {

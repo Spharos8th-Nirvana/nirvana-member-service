@@ -41,12 +41,9 @@ interface UserProfileApi {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
                 description = "회원 UUID와 닉네임", useReturnTypeSchema = true),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "INVALID_REQUEST"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
-                description = "INVALID_INTERNAL_TOKEN"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "FORBIDDEN"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "PROFILE_NOT_FOUND")
     })
-    ApiResponse<ProfileNicknameResponse> getNickname(String token, UUID userUuid);
+    ApiResponse<ProfileNicknameResponse> getNickname(UUID userUuid);
 
     record ErrorResponse(boolean success, Void data, ApiResponse.ApiError error) {
     }
