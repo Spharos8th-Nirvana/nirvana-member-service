@@ -45,9 +45,11 @@ Config Repo 연결 시 서비스 설정 파일 이름: `member-service.yml` (파
 
 ## 내 프로필 조회 API
 
-`GET /api/v1/profiles/me`는 Gateway가 서명한 `X-Internal-Token`의 회원 UUID로 활성 프로필을 조회합니다. Gateway의 `X-User-Id`와 `X-Account-Type`도 서명된 값과 일치해야 합니다. 조회할 프로필이 없으면 `404 PROFILE_NOT_FOUND`를 반환합니다.
+`GET /api/v1/profiles/me`는 Gateway가 전달한 `X-User-Id`의 회원 UUID로 활성 프로필을 조회합니다. 조회할 프로필이 없으면 `404 PROFILE_NOT_FOUND`를 반환합니다.
 
-Member에 Gateway RSA 공개키(PEM 또는 Base64 인코딩한 X.509 공개키)와 키 식별자를 `member.access.gateway-public-key`와 `member.access.gateway-key-id`로 설정합니다. 환경변수는 각각 `MEMBER_GATEWAY_PUBLIC_KEY`, `MEMBER_GATEWAY_KEY_ID`입니다.
+Gateway를 거치는 회원 API(내 프로필 조회, 닉네임 사용 가능 확인, 즐겨찾기 상태 조회)는 `X-Internal-Token`이 공유 시크릿과 같을 때만 `X-User-Id`와 `X-Account-Type`을 신뢰합니다(결정 34). 시크릿이 없거나 다르면 `401 INVALID_INTERNAL_TOKEN`, 일반 회원(`USER`)이 아니면 `403 FORBIDDEN`입니다.
+
+시크릿은 `member.access.internal-token-secret`, 환경변수 `INTERNAL_TOKEN_SECRET`으로 설정합니다. Gateway·Auth와 같은 값이어야 하며 32자 이상입니다. 비어 있으면 기동은 하지만 위 API는 모두 401입니다.
 
 ## Community용 닉네임 조회 API
 

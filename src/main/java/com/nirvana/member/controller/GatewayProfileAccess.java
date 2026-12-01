@@ -1,87 +1,71 @@
 package com.nirvana.member.controller;
 
-import com.nimbusds.jose.JOSEException;
-import com.nimbusds.jose.JWSAlgorithm;
-import com.nimbusds.jose.crypto.RSASSAVerifier;
-import com.nimbusds.jwt.SignedJWT;
 import com.nirvana.member.exception.ErrorCode;
 import com.nirvana.member.exception.ProfileException;
-import java.security.GeneralSecurityException;
-import java.security.KeyFactory;
-import java.security.interfaces.RSAPublicKey;
-import java.security.spec.X509EncodedKeySpec;
-import java.text.ParseException;
-import java.time.Instant;
-import java.util.Base64;
-import java.util.List;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.UUID;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+/**
+ * Gateway가 전달한 일반 회원 요청을 확인한다 (AUTH-36, 결정 34).
+ * X-Internal-Token이 공유 시크릿과 같을 때만 X-User-Id와 X-Account-Type을 신뢰한다.
+ */
+@Slf4j
 @Component
 class GatewayProfileAccess {
-    private final RSASSAVerifier verifier;
-    private final String keyId;
-    private final String audience;
+    static final int MIN_SECRET_LENGTH = 32;
 
-    GatewayProfileAccess(@Value("${member.access.gateway-public-key:}") String publicKey,
-            @Value("${member.access.gateway-key-id:}") String keyId,
-            @Value("${spring.application.name}") String audience) {
-        this.keyId = keyId;
-        this.audience = audience;
-        this.verifier = publicKey.isBlank() ? null : createVerifier(publicKey);
+    // 시크릿이 설정되지 않았으면 null이고 모든 요청을 거부한다
+    private final byte[] expectedDigest;
+
+    GatewayProfileAccess(@Value("${member.access.internal-token-secret:}") String secret) {
+        if (secret == null || secret.isBlank()) {
+            log.warn("INTERNAL_TOKEN_SECRET이 설정되지 않았습니다. Gateway를 거치는 회원 API는 모두 401입니다.");
+            this.expectedDigest = null;
+            return;
+        }
+        if (secret.length() < MIN_SECRET_LENGTH) {
+            throw new IllegalStateException("INTERNAL_TOKEN_SECRET은 " + MIN_SECRET_LENGTH + "자 이상이어야 합니다.");
+        }
+        this.expectedDigest = digest(secret);
     }
 
     UUID requireUser(String token, String userId, String accountType) {
-        if (verifier == null || keyId.isBlank() || token == null) {
+        // 길이가 달라도 비교 시간이 같도록 해시끼리 비교한다
+        if (expectedDigest == null || token == null || !MessageDigest.isEqual(expectedDigest, digest(token))) {
+            throw invalidToken();
+        }
+        UUID userUuid = parseUserUuid(userId);
+        if (!"USER".equals(accountType)) {
+            throw new ProfileException(ErrorCode.FORBIDDEN);
+        }
+        return userUuid;
+    }
+
+    private static UUID parseUserUuid(String userId) {
+        if (userId == null) {
             throw invalidToken();
         }
         try {
-            var jwt = SignedJWT.parse(token);
-            var header = jwt.getHeader();
-            if (!JWSAlgorithm.RS256.equals(header.getAlgorithm()) || !keyId.equals(header.getKeyID())
-                    || !jwt.verify(verifier)) {
+            UUID userUuid = UUID.fromString(userId);
+            if (!userUuid.toString().equals(userId)) {
                 throw invalidToken();
-            }
-            var claims = jwt.getJWTClaimsSet();
-            var issuedAt = claims.getIssueTime();
-            var expiresAt = claims.getExpirationTime();
-            var now = Instant.now();
-            var subject = claims.getSubject();
-            var signedAccountType = claims.getStringClaim("accountType");
-            var jwtId = claims.getJWTID();
-            if (!"gateway".equals(claims.getIssuer()) || !List.of(audience).equals(claims.getAudience())
-                    || issuedAt == null || issuedAt.toInstant().isAfter(now)
-                    || expiresAt == null || !expiresAt.toInstant().isAfter(now)
-                    || expiresAt.toInstant().isAfter(issuedAt.toInstant().plusSeconds(60))
-                    || jwtId == null || jwtId.isBlank()
-                    || subject == null || !subject.equals(userId)
-                    || signedAccountType == null || !signedAccountType.equals(accountType)) {
-                throw invalidToken();
-            }
-            UUID userUuid = UUID.fromString(subject);
-            if (!userUuid.toString().equals(subject)) {
-                throw invalidToken();
-            }
-            if (!"USER".equals(signedAccountType)) {
-                throw new ProfileException(ErrorCode.FORBIDDEN);
             }
             return userUuid;
-        } catch (ParseException | JOSEException | IllegalArgumentException exception) {
+        } catch (IllegalArgumentException exception) {
             throw invalidToken();
         }
     }
 
-    private static RSASSAVerifier createVerifier(String publicKey) {
-        String base64 = publicKey.replace("-----BEGIN PUBLIC KEY-----", "")
-                .replace("-----END PUBLIC KEY-----", "")
-                .replaceAll("\\s+", "");
+    private static byte[] digest(String value) {
         try {
-            var keySpec = new X509EncodedKeySpec(Base64.getDecoder().decode(base64));
-            var key = (RSAPublicKey) KeyFactory.getInstance("RSA").generatePublic(keySpec);
-            return new RSASSAVerifier(key);
-        } catch (GeneralSecurityException | IllegalArgumentException exception) {
-            throw new IllegalStateException("Invalid Member Gateway RSA public key", exception);
+            return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException(exception);
         }
     }
 
