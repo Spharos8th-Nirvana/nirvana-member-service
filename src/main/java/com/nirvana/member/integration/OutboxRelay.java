@@ -1,6 +1,8 @@
 package com.nirvana.member.integration;
 
 import com.nirvana.member.domain.OutboxEvent;
+import com.nirvana.member.dto.event.ProfileCreated;
+import com.nirvana.member.dto.event.UserProfileUpdated;
 import com.nirvana.member.repository.OutboxEventRepository;
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -43,11 +45,12 @@ class OutboxRelay {
 
     OutboxRelay(OutboxEventRepository outbox, KafkaTemplate<String, String> kafka,
                 PlatformTransactionManager transactionManager, Clock clock,
-                @Value("${member.profile-events.completed-topic}") String profileCreatedTopic) {
+                @Value("${member.profile-events.completed-topic}") String profileCreatedTopic,
+                @Value("${member.profile-events.updated-topic}") String profileUpdatedTopic) {
         this.outbox = outbox;
         this.kafka = kafka;
         this.clock = clock;
-        this.topics = Map.of("ProfileCreated", profileCreatedTopic);
+        this.topics = Map.of(ProfileCreated.TYPE, profileCreatedTopic, UserProfileUpdated.TYPE, profileUpdatedTopic);
         this.transaction = new TransactionTemplate(transactionManager);
         this.transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }

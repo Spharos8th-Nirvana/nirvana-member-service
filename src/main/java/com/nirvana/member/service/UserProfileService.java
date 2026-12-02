@@ -3,6 +3,7 @@ package com.nirvana.member.service;
 import com.nirvana.member.domain.OutboxEvent;
 import com.nirvana.member.dto.command.SignupProfileCommand;
 import com.nirvana.member.dto.event.ProfileCreated;
+import com.nirvana.member.dto.event.UserProfileUpdated;
 import com.nirvana.member.dto.result.ProfileResult;
 import com.nirvana.member.domain.UserProfile;
 import com.nirvana.member.exception.ErrorCode;
@@ -12,7 +13,10 @@ import com.nirvana.member.repository.ProcessedEventRepository;
 import com.nirvana.member.repository.UserProfileRepository;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -110,6 +114,44 @@ public class UserProfileService {
                 .map(profile -> new ProfileResult(profile.getUserUuid(), profile.getName(),
                         profile.getNickname(), profile.getCountryCode()))
                 .orElseThrow(() -> new ProfileException(ErrorCode.PROFILE_NOT_FOUND));
+    }
+
+    /**
+     * 내 프로필을 수정한다 (MEM-03·04). 닉네임이 바뀌었으면 같은 트랜잭션에서 UserProfileUpdated를 outbox에 기록한다 (MEM-39).
+     * 다른 회원이 쓰는 닉네임이면 NICKNAME_TAKEN이고, 동시에 같은 닉네임을 저장하면 고유 제약 위반을 같은 오류로 바꾼다.
+     */
+    public ProfileResult updateMyProfile(UUID userUuid, String name, String nickname, String countryCode) {
+        String normalizedNickname = nickname.strip();
+        try {
+            return transaction.execute(status -> {
+                UserProfile profile = profiles.findByUserUuidAndDeletedAtIsNull(userUuid.toString())
+                        .orElseThrow(() -> new ProfileException(ErrorCode.PROFILE_NOT_FOUND));
+                if (profiles.countActiveNicknameOfOthers(normalizedNickname, userUuid.toString()) > 0) {
+                    throw new ProfileException(ErrorCode.NICKNAME_TAKEN);
+                }
+                boolean nicknameChanged = profile.update(name.strip(), normalizedNickname, countryCode);
+                profiles.saveAndFlush(profile);
+                if (nicknameChanged) {
+                    recordNicknameChange(userUuid, normalizedNickname);
+                }
+                return new ProfileResult(profile.getUserUuid(), profile.getName(), profile.getNickname(),
+                        profile.getCountryCode());
+            });
+        } catch (DataIntegrityViolationException exception) {
+            if (duplicateKeyError(exception) == ErrorCode.NICKNAME_TAKEN) {
+                throw new ProfileException(ErrorCode.NICKNAME_TAKEN);
+            }
+            throw exception;
+        }
+    }
+
+    private void recordNicknameChange(UUID userUuid, String nickname) {
+        Instant now = clock.instant();
+        UUID eventId = UUID.randomUUID();
+        long sourceVersion = ChronoUnit.MICROS.between(Instant.EPOCH, now);
+        String payload = json.writeValueAsString(UserProfileUpdated.of(eventId, userUuid, nickname, sourceVersion));
+        outbox.save(new OutboxEvent(eventId.toString(), PROFILE_AGGREGATE, userUuid.toString(),
+                UserProfileUpdated.TYPE, payload, LocalDateTime.ofInstant(now, ZoneOffset.UTC)));
     }
 
     public boolean isNicknameAvailable(String nickname) {

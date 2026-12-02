@@ -41,6 +41,15 @@ public class UserProfile {
         this.countryCode = countryCode;
     }
 
+    /** 이름·닉네임·국가 코드를 바꾸고, 닉네임이 바뀌었으면 true를 돌려준다. */
+    public boolean update(String name, String nickname, String countryCode) {
+        boolean nicknameChanged = !this.nickname.equals(nickname);
+        this.name = name;
+        this.nickname = nickname;
+        this.countryCode = countryCode;
+        return nicknameChanged;
+    }
+
     public UUID getUserUuid() {
         return UUID.fromString(userUuid);
     }

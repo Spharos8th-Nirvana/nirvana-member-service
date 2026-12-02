@@ -47,7 +47,16 @@ Config Repo 연결 시 서비스 설정 파일 이름: `member-service.yml` (파
 
 `GET /api/v1/profiles/me`는 Gateway가 전달한 `X-User-Id`의 회원 UUID로 활성 프로필을 조회합니다. 조회할 프로필이 없으면 `404 PROFILE_NOT_FOUND`를 반환합니다.
 
-Gateway를 거치는 회원 API(내 프로필 조회, 닉네임 사용 가능 확인, 즐겨찾기 상태 조회)는 `X-Internal-Token`이 공유 시크릿과 같을 때만 `X-User-Id`와 `X-Account-Type`을 신뢰합니다(결정 34). 시크릿이 없거나 다르면 `401 INVALID_INTERNAL_TOKEN`, 일반 회원(`USER`)이 아니면 `403 FORBIDDEN`입니다.
+## 내 프로필 수정 API
+
+`PUT /api/v1/profiles/me`는 본문의 `name`, `nickname`, 선택 항목 `countryCode`로 내 활성 프로필을 수정하고, 응답은 내 프로필 조회와 같은 형식입니다. 이름과 닉네임은 앞뒤 공백을 지우고 저장합니다.
+
+- 이름은 국가별 규칙(AUTH-96)으로 검증합니다. 대한민국은 한글 음절만, 그 외 국가는 문자·결합 부호·내부 공백·기호(- ' ’ .)만 허용하고 한글은 금지합니다. 국가를 고르지 않으면 한글 금지만 빼고 같은 규칙입니다. 어기면 `400 VALIDATION_FAILED`입니다. Auth 가입 검증과 같은 규칙이며 공통 모듈이 생기면 옮깁니다.
+- 다른 회원이 쓰는 닉네임이면 `409 NICKNAME_TAKEN`입니다. 동시에 같은 닉네임을 저장해 고유 제약에 걸려도 같은 오류입니다. 활성 프로필이 없으면 `404 PROFILE_NOT_FOUND`입니다.
+- 닉네임이 바뀐 경우에만 같은 트랜잭션에서 `outboxEvents`에 `UserProfileUpdated`를 기록하고 `OutboxRelay`가 사용자 UUID 키로 발행합니다(MEM-39). 본문은 `eventId`(outbox 행과 같음), `eventType`, `userUuid`, `nickname`, `sourceVersion`이며 이름 등 다른 개인정보는 넣지 않습니다. `sourceVersion`은 변경 시각(UTC epoch 마이크로초)으로, 받는 쪽은 저장된 값보다 낮으면 무시합니다.
+- 토픽은 `MEMBER_PROFILE_UPDATED_TOPIC`으로 설정하며 기본값은 `nirvana.member.profile-updated`입니다.
+
+Gateway를 거치는 회원 API(내 프로필 조회·수정, 닉네임 사용 가능 확인, 즐겨찾기 상태 조회)는 `X-Internal-Token`이 공유 시크릿과 같을 때만 `X-User-Id`와 `X-Account-Type`을 신뢰합니다(결정 34). 시크릿이 없거나 다르면 `401 INVALID_INTERNAL_TOKEN`, 일반 회원(`USER`)이 아니면 `403 FORBIDDEN`입니다.
 
 시크릿은 `member.access.internal-token-secret`, 환경변수 `INTERNAL_TOKEN_SECRET`으로 설정합니다. Gateway·Auth와 같은 값이어야 하며 32자 이상입니다. 비어 있으면 기동은 하지만 위 API는 모두 401입니다.
 
