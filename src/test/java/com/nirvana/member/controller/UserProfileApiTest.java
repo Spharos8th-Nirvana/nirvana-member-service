@@ -20,6 +20,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.nirvana.member.domain.FavoriteTargetType;
 import com.nirvana.member.domain.UserProfile;
 import com.nirvana.member.repository.FavoriteRepository;
+import com.nirvana.member.repository.OutboxEventRepository;
+import com.nirvana.member.repository.ProcessedEventRepository;
 import com.nirvana.member.repository.UserProfileRepository;
 import java.sql.SQLException;
 import java.util.Collections;
@@ -48,6 +50,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 @SpringBootTest(properties = {
     "spring.kafka.listener.auto-startup=false",
+    "member.outbox.publishing-enabled=false",
     "member.access.auth-secret=example-service-token",
     "member.access.internal-token-secret=" + UserProfileApiTest.INTERNAL_TOKEN_SECRET,
     "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
@@ -81,6 +84,12 @@ class UserProfileApiTest {
 
     @MockitoBean
     private FavoriteRepository favorites;
+
+    @MockitoBean
+    private ProcessedEventRepository processedEvents;
+
+    @MockitoBean
+    private OutboxEventRepository outboxEvents;
 
     @MockitoBean
     private PlatformTransactionManager transactionManager;

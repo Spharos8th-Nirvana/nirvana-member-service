@@ -1,5 +1,6 @@
 package com.nirvana.member.integration;
 
+import com.nirvana.member.dto.command.SignupProfileCommand;
 import com.nirvana.member.dto.event.ProfileCreationRequested;
 import com.nirvana.member.service.UserProfileService;
 import jakarta.validation.Validator;
@@ -18,7 +19,6 @@ class ProfileCreationListener {
     private final ObjectMapper json;
     private final Validator validator;
     private final UserProfileService profiles;
-    private final ProfileCreatedPublisher completed;
 
     @KafkaListener(topics = "${member.profile-events.topic}", groupId = "${member.profile-events.group-id}")
     void receive(ConsumerRecord<String, String> record) {
@@ -41,8 +41,9 @@ class ProfileCreationListener {
         if (!validator.validate(request).isEmpty()) {
             throw new InvalidProfileCreationEvent();
         }
-        profiles.createFromSignup(request.userUuid(), request.name(), request.normalizedCountryCode());
-        completed.publish(request.userUuid(), request.eventId());
+        // 완료 이벤트는 프로필과 같은 트랜잭션에서 outbox에 기록되고 OutboxRelay가 보낸다.
+        profiles.createFromSignup(new SignupProfileCommand(request.eventId(), request.userUuid(), request.name(),
+                request.normalizedCountryCode()));
     }
 
     static class InvalidProfileCreationEvent extends RuntimeException {
