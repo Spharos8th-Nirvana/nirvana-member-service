@@ -48,6 +48,14 @@ spring:
     url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:13306}/nirvana_member
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD}
+    # DB 접속 시간대를 UTC로 맞춘다(팀 컨벤션 04·08). URL이 아닌 접속 속성이라 aws 프로필의 DB_URL에도 적용된다.
+    # 세션 시간대를 UTC로 바꿔 DEFAULT CURRENT_TIMESTAMP도 UTC가 되고,
+    # preserveInstants=false로 애플리케이션이 UTC Clock으로 넣은 DATETIME을 JVM 시간대 기준으로 다시 바꾸지 않는다.
+    hikari:
+      data-source-properties:
+        connectionTimeZone: UTC
+        forceConnectionTimeZoneToSession: true
+        preserveInstants: false
   # JPA 설정. 스키마 자동 변경을 끄고 엔티티에 지정한 이름을 사용한다.
   jpa:
     open-in-view: false

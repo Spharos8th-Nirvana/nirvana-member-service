@@ -63,6 +63,8 @@ Gateway를 거치는 회원 API(내 프로필 조회, 닉네임 사용 가능 �
 
 MySQL 접속은 `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`로 설정합니다. 기본 주소는 `127.0.0.1:13306`입니다.
 
+DB 접속 시간대는 UTC로 고정합니다(팀 컨벤션 04·08). 접속 속성 `connectionTimeZone=UTC`, `forceConnectionTimeZoneToSession=true`로 세션 시간대를 UTC로 맞춰 `DEFAULT CURRENT_TIMESTAMP`도 UTC가 되게 하고, `preserveInstants=false`로 애플리케이션이 UTC로 넣은 `DATETIME`이 JVM 시간대(예: KST) 기준으로 다시 바뀌지 않게 합니다. 이 속성은 URL이 아니라 `application.yml`의 접속 속성으로 넣으므로 aws 프로필의 `DB_URL`(`member.env`)은 바꾸지 않아도 됩니다. `DB_URL`에 시간대 옵션을 따로 넣지 않습니다.
+
 ## 가입 프로필 생성 이벤트
 
 Member는 Auth의 `ProfileCreationRequested` 이벤트를 받아 이름, 선택 국가 코드, 자동 생성한 기본 닉네임을 저장합니다. 동일 사용자 UUID의 프로필이 이미 있으면 기존 프로필을 유지합니다.
