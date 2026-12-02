@@ -95,10 +95,11 @@ class ProfileCreationListenerTest {
         assertThat(event.getStatus()).isEqualTo(OutboxEvent.Status.PENDING);
         assertThat(event.getCreatedAt()).isEqualTo(NOW);
         var payload = json.readTree(event.getPayload());
+        assertThat(payload.path("eventId").stringValue()).isEqualTo(event.getEventId());
         assertThat(payload.path("eventType").stringValue()).isEqualTo("ProfileCreated");
         assertThat(payload.path("userUuid").stringValue()).isEqualTo(USER_UUID);
         assertThat(payload.path("requestEventId").stringValue()).isEqualTo(EVENT_ID);
-        assertThat(payload.size()).isEqualTo(3);
+        assertThat(payload.size()).isEqualTo(4);
     }
 
     @Test
