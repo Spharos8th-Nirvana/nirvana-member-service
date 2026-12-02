@@ -1,9 +1,11 @@
 package com.nirvana.member.repository;
 
 import com.nirvana.member.domain.OutboxEvent;
+import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -17,7 +19,14 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, Long> 
             """, nativeQuery = true)
     Optional<OutboxEvent> lockNextPending(@Param("now") LocalDateTime now);
 
-    Optional<OutboxEvent> findByEventId(String eventId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select event from OutboxEvent event
+            where event.eventId = :eventId and event.status = :status and event.nextAttemptAt = :claimedUntil
+            """)
+    Optional<OutboxEvent> lockClaim(@Param("eventId") String eventId,
+                                    @Param("status") OutboxEvent.Status status,
+                                    @Param("claimedUntil") LocalDateTime claimedUntil);
 
     boolean existsByAggregateUuidAndEventTypeAndStatus(String aggregateUuid, String eventType,
                                                        OutboxEvent.Status status);

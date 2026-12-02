@@ -109,7 +109,10 @@ class OutboxRelayTest {
         var event = event("ProfileCreated");
         when(kafka.send(TOPIC, USER_UUID, PAYLOAD))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker down")));
-        when(outbox.findByEventId(EVENT_ID)).thenReturn(Optional.of(event));
+        when(outbox.lockClaim(EVENT_ID, OutboxEvent.Status.PENDING, NOW.plusSeconds(OutboxRelay.CLAIM_SECONDS)))
+                .thenAnswer(invocation -> event.getStatus() == OutboxEvent.Status.PENDING
+                        && event.getNextAttemptAt().equals(invocation.getArgument(2))
+                        ? Optional.of(event) : Optional.empty());
         when(outbox.lockNextPending(NOW)).thenReturn(Optional.of(event));
 
         relay.publishNext();
@@ -151,9 +154,28 @@ class OutboxRelayTest {
         verify(kafka, never()).send(anyString(), anyString(), anyString());
     }
 
+    @Test
+    void ignoresFailureAfterAnotherWorkerReclaimsEvent() {
+        var event = event("ProfileCreated");
+        givenPending(event);
+        when(kafka.send(TOPIC, USER_UUID, PAYLOAD)).thenAnswer(invocation -> {
+            event.claim(NOW.plusSeconds(2 * OutboxRelay.CLAIM_SECONDS));
+            return CompletableFuture.failedFuture(new IllegalStateException("late failure"));
+        });
+
+        assertThat(relay.publishNext()).isFalse();
+
+        verify(outbox).lockClaim(EVENT_ID, OutboxEvent.Status.PENDING, NOW.plusSeconds(OutboxRelay.CLAIM_SECONDS));
+        assertThat(event.getAttemptCount()).isZero();
+        assertThat(event.getNextAttemptAt()).isEqualTo(NOW.plusSeconds(2 * OutboxRelay.CLAIM_SECONDS));
+    }
+
     private void givenPending(OutboxEvent event) {
         when(outbox.lockNextPending(NOW)).thenReturn(Optional.of(event), Optional.empty());
-        when(outbox.findByEventId(EVENT_ID)).thenReturn(Optional.of(event));
+        when(outbox.lockClaim(EVENT_ID, OutboxEvent.Status.PENDING, NOW.plusSeconds(OutboxRelay.CLAIM_SECONDS)))
+                .thenAnswer(invocation -> event.getStatus() == OutboxEvent.Status.PENDING
+                        && event.getNextAttemptAt().equals(invocation.getArgument(2))
+                        ? Optional.of(event) : Optional.empty());
     }
 
     private static OutboxEvent event(String eventType) {
