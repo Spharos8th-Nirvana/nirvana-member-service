@@ -26,6 +26,8 @@ import com.nirvana.member.domain.UserProfile;
 import com.nirvana.member.repository.FavoriteRepository;
 import com.nirvana.member.repository.OutboxEventRepository;
 import com.nirvana.member.repository.ProcessedEventRepository;
+import com.nirvana.member.repository.TempleMemberRepository;
+import com.nirvana.member.repository.TempleRolePermissionRepository;
 import com.nirvana.member.repository.UserProfileRepository;
 import java.sql.SQLException;
 import java.util.Collections;
@@ -95,6 +97,12 @@ class UserProfileApiTest {
 
     @MockitoBean
     private OutboxEventRepository outboxEvents;
+
+    @MockitoBean
+    private TempleMemberRepository templeMembers;
+
+    @MockitoBean
+    private TempleRolePermissionRepository templeRolePermissions;
 
     @MockitoBean
     private PlatformTransactionManager transactionManager;
