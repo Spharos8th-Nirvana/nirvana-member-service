@@ -1,5 +1,6 @@
 package com.nirvana.member.controller;
 
+import com.nirvana.member.dto.request.MyProfileUpdateRequest;
 import com.nirvana.member.dto.request.NicknameAvailabilityRequest;
 import com.nirvana.member.dto.response.ApiResponse;
 import com.nirvana.member.dto.response.NicknameAvailabilityResponse;
@@ -18,6 +19,23 @@ interface MyProfileApi {
                 description = "PROFILE_NOT_FOUND")
     })
     ApiResponse<ProfileResponse> get(String token, String userId, String accountType);
+
+    @Operation(summary = "내 프로필 수정",
+            description = "이름·닉네임·국가 코드를 수정합니다. 닉네임이 바뀌면 UserProfileUpdated 이벤트를 발행합니다.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "수정된 내 프로필"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+                description = "VALIDATION_FAILED 또는 INVALID_REQUEST"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
+                description = "INVALID_INTERNAL_TOKEN"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "FORBIDDEN"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
+                description = "PROFILE_NOT_FOUND"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+                description = "NICKNAME_TAKEN")
+    })
+    ApiResponse<ProfileResponse> update(
+            String token, String userId, String accountType, MyProfileUpdateRequest request);
 
     @Operation(summary = "닉네임 사용 가능 확인")
     @ApiResponses({

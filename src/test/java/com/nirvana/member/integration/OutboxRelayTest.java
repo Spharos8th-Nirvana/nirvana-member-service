@@ -31,6 +31,7 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 class OutboxRelayTest {
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 2, 10, 0);
     private static final String TOPIC = "nirvana.member.profile-created";
+    private static final String UPDATED_TOPIC = "nirvana.member.profile-updated";
     private static final String EVENT_ID = "bc3988dd-fd56-4eed-b359-ee6d63b7076a";
     private static final String USER_UUID = "74497355-d7cb-494f-8220-e9eb186c1e8c";
     private static final String PAYLOAD = """
@@ -41,7 +42,7 @@ class OutboxRelayTest {
     private final OutboxEventRepository outbox = mock(OutboxEventRepository.class);
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private final OutboxRelay relay = new OutboxRelay(outbox, kafka, transactions,
-            Clock.fixed(NOW.toInstant(ZoneOffset.UTC), ZoneOffset.UTC), TOPIC);
+            Clock.fixed(NOW.toInstant(ZoneOffset.UTC), ZoneOffset.UTC), TOPIC, UPDATED_TOPIC);
 
     @BeforeEach
     void openTransaction() {
@@ -59,6 +60,18 @@ class OutboxRelayTest {
         verify(kafka).send(TOPIC, USER_UUID, PAYLOAD);
         assertThat(event.getStatus()).isEqualTo(OutboxEvent.Status.PUBLISHED);
         assertThat(event.getPublishedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void publishesNicknameChangeToUpdatedTopic() {
+        var event = event("UserProfileUpdated");
+        givenPending(event);
+        when(kafka.send(UPDATED_TOPIC, USER_UUID, PAYLOAD)).thenReturn(CompletableFuture.completedFuture(sent()));
+
+        assertThat(relay.publishNext()).isTrue();
+
+        verify(kafka).send(UPDATED_TOPIC, USER_UUID, PAYLOAD);
+        assertThat(event.getStatus()).isEqualTo(OutboxEvent.Status.PUBLISHED);
     }
 
     @Test

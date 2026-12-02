@@ -1,5 +1,6 @@
 package com.nirvana.member.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.not;
@@ -7,6 +8,7 @@ import static org.hamcrest.Matchers.blankOrNullString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -14,10 +16,12 @@ import static org.springframework.restdocs.mockmvc.MockMvcRestDocumentation.docu
 import static org.springframework.restdocs.mockmvc.MockMvcRestDocumentation.documentationConfiguration;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nirvana.member.domain.FavoriteTargetType;
+import com.nirvana.member.domain.OutboxEvent;
 import com.nirvana.member.domain.UserProfile;
 import com.nirvana.member.repository.FavoriteRepository;
 import com.nirvana.member.repository.OutboxEventRepository;
@@ -31,6 +35,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -47,6 +52,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.web.context.WebApplicationContext;
+import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(properties = {
     "spring.kafka.listener.auto-startup=false",
@@ -407,6 +413,129 @@ class UserProfileApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath(operation + ".summary").value("닉네임 사용 가능 확인"))
                 .andExpect(jsonPath(operation + ".requestBody.required").value(true));
+    }
+
+    @Test
+    void updatesOwnProfileAndQueuesNicknameChangeWithoutOtherPersonalData() throws Exception {
+        givenMyProfile();
+
+        updateMyProfile("USER", "{\"name\":\" 김민수 \",\"nickname\":\" 새벽 \",\"countryCode\":\"kr\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.userUuid").value(USER_UUID.toString()))
+                .andExpect(jsonPath("$.data.name").value("김민수"))
+                .andExpect(jsonPath("$.data.nickname").value("새벽"))
+                .andExpect(jsonPath("$.data.countryCode").value("KR"));
+
+        var saved = ArgumentCaptor.forClass(OutboxEvent.class);
+        verify(outboxEvents).save(saved.capture());
+        var event = saved.getValue();
+        assertThat(event.getEventType()).isEqualTo("UserProfileUpdated");
+        assertThat(event.getAggregateType()).isEqualTo("PROFILE");
+        assertThat(event.getAggregateUuid()).isEqualTo(USER_UUID.toString());
+        assertThat(event.getStatus()).isEqualTo(OutboxEvent.Status.PENDING);
+        var payload = JsonMapper.builder().build().readTree(event.getPayload());
+        assertThat(payload.path("eventId").stringValue()).isEqualTo(event.getEventId());
+        assertThat(payload.path("eventType").stringValue()).isEqualTo("UserProfileUpdated");
+        assertThat(payload.path("userUuid").stringValue()).isEqualTo(USER_UUID.toString());
+        assertThat(payload.path("nickname").stringValue()).isEqualTo("새벽");
+        assertThat(payload.path("sourceVersion").isIntegralNumber()).isTrue();
+        assertThat(payload.size()).isEqualTo(5);
+    }
+
+    @Test
+    void doesNotQueueEventWhenNicknameIsUnchanged() throws Exception {
+        givenMyProfile();
+
+        updateMyProfile("USER", "{\"name\":\"김민수\",\"nickname\":\"산책\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("김민수"));
+
+        verify(profiles).saveAndFlush(any(UserProfile.class));
+        verify(outboxEvents, never()).save(any(OutboxEvent.class));
+    }
+
+    @Test
+    void rejectsNicknameUsedByAnotherMember() throws Exception {
+        givenMyProfile();
+        when(profiles.countActiveNicknameOfOthers("새벽", USER_UUID.toString())).thenReturn(1L);
+
+        updateMyProfile("USER", "{\"name\":\"김민수\",\"nickname\":\"새벽\",\"countryCode\":\"KR\"}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("NICKNAME_TAKEN"));
+
+        verify(profiles, never()).saveAndFlush(any());
+        verify(outboxEvents, never()).save(any(OutboxEvent.class));
+    }
+
+    @Test
+    void reportsNicknameTakenWhenConcurrentUpdateViolatesNicknameKey() throws Exception {
+        givenMyProfile();
+        rejectInsertWithDuplicateNickname();
+
+        updateMyProfile("USER", "{\"name\":\"김민수\",\"nickname\":\"새벽\",\"countryCode\":\"KR\"}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("NICKNAME_TAKEN"));
+    }
+
+    @Test
+    void rejectsNameThatBreaksCountryRule() throws Exception {
+        givenMyProfile();
+
+        updateMyProfile("USER", "{\"name\":\"Kim Minsu\",\"nickname\":\"산책\",\"countryCode\":\"KR\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        updateMyProfile("USER", "{\"name\":\"김민수\",\"nickname\":\"산책\",\"countryCode\":\"US\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        updateMyProfile("USER", "{\"name\":\"Jean-Luc 2\",\"nickname\":\"산책\",\"countryCode\":\"FR\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        updateMyProfile("USER", "{\"name\":\"José\",\"nickname\":\"산책\",\"countryCode\":\"ES\"}")
+                .andExpect(status().isOk());
+        updateMyProfile("USER", "{\"name\":\"王小明\",\"nickname\":\"산책\"}")
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void reportsMissingProfileOnUpdate() throws Exception {
+        updateMyProfile("USER", "{\"name\":\"김민수\",\"nickname\":\"새벽\"}")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("PROFILE_NOT_FOUND"));
+    }
+
+    @Test
+    void requiresGeneralMemberForProfileUpdate() throws Exception {
+        mvc.perform(put(MY_PROFILE_PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"김민수\",\"nickname\":\"새벽\"}"))
+                .andExpect(status().isUnauthorized());
+        updateMyProfile("OPERATOR", "{\"name\":\"김민수\",\"nickname\":\"새벽\"}")
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(profiles);
+    }
+
+    @Test
+    void exposesProfileUpdateOpenApi() throws Exception {
+        String operation = "$.paths['/api/v1/profiles/me'].put";
+        applicationMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(operation + ".summary").value("내 프로필 수정"))
+                .andExpect(jsonPath(operation + ".responses['409'].description").value("NICKNAME_TAKEN"));
+    }
+
+    private void givenMyProfile() {
+        when(profiles.findByUserUuidAndDeletedAtIsNull(USER_UUID.toString()))
+                .thenReturn(Optional.of(new UserProfile(USER_UUID, "테스트 회원", "산책", "KR")));
+        when(profiles.saveAndFlush(any(UserProfile.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    private ResultActions updateMyProfile(String accountType, String body) throws Exception {
+        return mvc.perform(put(MY_PROFILE_PATH)
+                .header("X-Internal-Token", INTERNAL_TOKEN_SECRET)
+                .header("X-User-Id", USER_UUID.toString())
+                .header("X-Account-Type", accountType)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
     }
 
     private ResultActions checkNickname(String accountType, String nickname) throws Exception {

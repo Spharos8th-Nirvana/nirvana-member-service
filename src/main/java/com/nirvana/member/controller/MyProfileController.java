@@ -1,5 +1,6 @@
 package com.nirvana.member.controller;
 
+import com.nirvana.member.dto.request.MyProfileUpdateRequest;
 import com.nirvana.member.dto.request.NicknameAvailabilityRequest;
 import com.nirvana.member.dto.response.ApiResponse;
 import com.nirvana.member.dto.response.NicknameAvailabilityResponse;
@@ -9,6 +10,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
@@ -26,6 +28,19 @@ class MyProfileController implements MyProfileApi {
             @RequestHeader(name = "X-User-Id", required = false) String userId,
             @RequestHeader(name = "X-Account-Type", required = false) String accountType) {
         var profile = profiles.findActiveProfile(access.requireUser(token, userId, accountType));
+        return ApiResponse.ok(new ProfileResponse(
+                profile.userUuid(), profile.name(), profile.nickname(), profile.countryCode()));
+    }
+
+    @Override
+    @PutMapping("/api/v1/profiles/me")
+    public ApiResponse<ProfileResponse> update(
+            @RequestHeader(name = "X-Internal-Token", required = false) String token,
+            @RequestHeader(name = "X-User-Id", required = false) String userId,
+            @RequestHeader(name = "X-Account-Type", required = false) String accountType,
+            @Valid @RequestBody MyProfileUpdateRequest request) {
+        var profile = profiles.updateMyProfile(access.requireUser(token, userId, accountType),
+                request.name(), request.nickname(), request.normalizedCountryCode());
         return ApiResponse.ok(new ProfileResponse(
                 profile.userUuid(), profile.name(), profile.nickname(), profile.countryCode()));
     }
