@@ -13,6 +13,10 @@ member:
     topic: ${AUTH_USER_TOPIC:nirvana.auth.user}
     completed-topic: ${MEMBER_PROFILE_COMPLETED_TOPIC:nirvana.member.profile-created}
     group-id: ${MEMBER_PROFILE_EVENT_GROUP_ID:member-profile-creation}
+  # outboxEvents 발행기. 끄면 이벤트가 PENDING으로 쌓이기만 한다.
+  outbox:
+    publishing-enabled: ${MEMBER_OUTBOX_PUBLISHING_ENABLED:true}
+    publish-interval-ms: ${MEMBER_OUTBOX_PUBLISH_INTERVAL_MS:1000}
 
 spring:
   # 서비스 이름. 내부 토큰의 대상(aud) 검증에도 사용한다.
@@ -96,6 +100,11 @@ spring:
   kafka:
     listener:
       auto-startup: false   # 서버에 아직 Kafka 없음. Kafka 준비되면 이 블록 삭제
+
+member:
+  outbox:
+    # 서버에 Kafka가 없어 발행 실패가 계속 쌓이는 것을 줄임. Kafka 연결되면 삭제
+    publish-interval-ms: 600000
 
 # 프록시가 전달한 요청 주소 정보 처리
 server:

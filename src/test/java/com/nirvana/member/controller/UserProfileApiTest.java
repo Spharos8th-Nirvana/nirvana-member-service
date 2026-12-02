@@ -48,6 +48,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 @SpringBootTest(properties = {
     "spring.kafka.listener.auto-startup=false",
+    "member.outbox.publishing-enabled=false",
     "member.access.auth-secret=example-service-token",
     "member.access.internal-token-secret=" + UserProfileApiTest.INTERNAL_TOKEN_SECRET,
     "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
