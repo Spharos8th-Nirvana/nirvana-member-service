@@ -106,14 +106,6 @@ spring:
     url: ${DB_URL}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
-  kafka:
-    listener:
-      auto-startup: false   # 서버에 아직 Kafka 없음. Kafka 준비되면 이 블록 삭제
-
-member:
-  outbox:
-    # 서버에 Kafka가 없어 발행 실패가 계속 쌓이는 것을 줄임. Kafka 연결되면 삭제
-    publish-interval-ms: 600000
 
 # 프록시가 전달한 요청 주소 정보 처리
 server:
