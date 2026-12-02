@@ -2,7 +2,6 @@ package com.nirvana.member.controller;
 
 import com.nirvana.member.dto.request.ProfileRequest;
 import com.nirvana.member.dto.response.ApiResponse;
-import com.nirvana.member.dto.response.ProfileNicknameResponse;
 import com.nirvana.member.dto.response.ProfileResponse;
 import com.nirvana.member.service.UserProfileService;
 import jakarta.validation.Valid;
@@ -10,7 +9,6 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -36,12 +34,5 @@ class UserProfileController implements UserProfileApi {
         access.requireAuth(credential);
         return ApiResponse.ok(ProfileResponse.from(profiles.create(
                 userUuid, request.name(), request.nickname(), request.normalizedCountryCode())));
-    }
-
-    @Override
-    @GetMapping("/internal/profiles/{userUuid}/nickname")
-    public ApiResponse<ProfileNicknameResponse> getNickname(@PathVariable("userUuid") UUID userUuid) {
-        var profile = profiles.findActiveProfile(userUuid);
-        return ApiResponse.ok(new ProfileNicknameResponse(profile.userUuid(), profile.nickname()));
     }
 }

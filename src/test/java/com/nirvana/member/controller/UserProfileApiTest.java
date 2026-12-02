@@ -71,7 +71,6 @@ class UserProfileApiTest {
     private static final String MY_PROFILE_PATH = "/api/v1/profiles/me";
     private static final String NICKNAME_AVAILABILITY_PATH = "/api/v1/profiles/nickname-availability";
     static final String INTERNAL_TOKEN_SECRET = "test-internal-token-secret-0123456789";
-    private static final String INTERNAL_NICKNAME_PATH = "/internal/profiles/{userUuid}/nickname";
     private static final String BODY = """
             {"name":"테스트 회원","nickname":"산책","countryCode":"kr"}
             """;
@@ -559,38 +558,11 @@ class UserProfileApiTest {
     }
 
     @Test
-    void returnsOnlyUuidAndNicknameWithoutServiceToken() throws Exception {
-        when(profiles.findByUserUuidAndDeletedAtIsNull(USER_UUID.toString()))
-                .thenReturn(Optional.of(new UserProfile(USER_UUID, "테스트 회원", "산책", "KR")));
-
-        mvc.perform(get(INTERNAL_NICKNAME_PATH, USER_UUID))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.userUuid").value(USER_UUID.toString()))
-                .andExpect(jsonPath("$.data.nickname").value("산책"))
-                .andExpect(jsonPath("$.data.name").doesNotExist())
-                .andExpect(jsonPath("$.data.countryCode").doesNotExist());
-    }
-
-    @Test
-    void reportsMissingNicknameWhenNoActiveProfileExists() throws Exception {
-        mvc.perform(get(INTERNAL_NICKNAME_PATH, USER_UUID))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error.code").value("PROFILE_NOT_FOUND"));
-    }
-
-    @Test
-    void rejectsMalformedUuidForInternalNickname() throws Exception {
-        mvc.perform(get(INTERNAL_NICKNAME_PATH, "invalid-uuid"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
-    }
-
-    @Test
-    void documentsInternalNicknameEndpointInOpenApi() throws Exception {
+    void doesNotExposeRemovedInternalNicknameEndpoint() throws Exception {
         applicationMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.paths['/internal/profiles/{userUuid}/nickname'].get.responses['404'].description")
-                        .value("PROFILE_NOT_FOUND"));
+                .andExpect(jsonPath("$.paths['/internal/profiles/{userUuid}/nickname']").doesNotExist());
+        verifyNoInteractions(profiles);
     }
 
     private void rejectInsertWithDuplicateNickname() {
