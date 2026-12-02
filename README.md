@@ -81,6 +81,26 @@ Member는 Auth의 `ProfileCreationRequested` 이벤트를 받아 이름, 선택 
 - `OutboxRelay`가 대기 중인 이벤트를 사용자 UUID 키로 발행합니다. 본문에는 outbox 행과 같은 `eventId`(Auth 멱등 키), `eventType`, `userUuid`, 원래 요청의 `requestEventId`가 들어갑니다. 완료 토픽은 `MEMBER_PROFILE_COMPLETED_TOPIC`으로 설정하며 기본값은 `nirvana.member.profile-created`입니다.
 - 발행에 실패하면 2^n초(최대 300초) 간격으로 다시 시도하며 WARN 로그를 남깁니다. 10번째 실패에서 `FAILED`로 바꾸고 ERROR 로그를 남깁니다. Spring Kafka 기본 전송 실패 로그(`LoggingProducerListener`)는 쓰지 않습니다. 발행 주기는 `MEMBER_OUTBOX_PUBLISH_INTERVAL_MS`(기본 1000), 발행기 사용 여부는 `MEMBER_OUTBOX_PUBLISHING_ENABLED`(기본 true)입니다.
 
+## 운영자 권한 확인·소속 조회 내부 API
+
+Temple·Booking 등 다른 서비스가 운영자 요청을 인가할 때 호출합니다. 서비스 간 `/internal/**` 호출은 인증 토큰 없이 받으며, 배포 환경에서는 Member 포트를 내부망에만 열고 Gateway에서 `/internal/**`을 막습니다.
+
+`POST /internal/operator-authorizations/check`는 본문 `operatorUuid`, `templeUuid`, `action`으로 현재 소속·역할·권한을 확인합니다. 응답 `data`는 `allowed`, `role`, `reason`이며, 거부도 `200`에 `allowed=false`로 돌려줍니다.
+
+| 판단 | 결과 |
+|---|---|
+| 소속이 없음 | 거부 `NOT_MEMBER` (`role` 없음) |
+| 다른 사찰 소속 | 거부 `OTHER_TEMPLE` (`role` 없음) |
+| OWNER | 모든 작업 허용. 역할 권한 표를 보지 않습니다(MEM-31) |
+| OWNER 전용 작업을 다른 역할이 요청 | 거부 `OWNER_ONLY` (MEM-22) |
+| TRAINEE의 쓰기 작업 | 권한 표 값과 관계없이 거부 `PERMISSION_DENIED` (MEM-27) |
+| 역할 권한 행이 없음 | 거부 `PERMISSION_NOT_CONFIGURED`. 기본 권한을 주지 않습니다(MEM-32) |
+| 그 외 | `templeRolePermissions`의 같은 이름 컬럼 값. 거부면 `PERMISSION_DENIED` |
+
+`action`은 권한 컬럼 19개(`templeRead`, `programRead`, `programCreate`, `programUpdate`, `programStatusUpdate`, `scheduleRead`, `scheduleCreate`, `scheduleUpdate`, `scheduleStatusUpdate`, `bookingRead`, `bookingCancel`, `bookingAttendance`, `paymentRead`, `refundRead`, `reviewRead`, `reviewManage`, `stampRead`, `stampUpdate`, `noticeManage`)와 OWNER 전용 7개(`templeUpdate`, `templeStatusUpdate`, `templeCapacityUpdate`, `staffCreate`, `staffDelete`, `staffRoleUpdate`, `rolePermissionUpdate`)입니다. 이 밖의 값은 `400 INVALID_REQUEST`입니다. 사찰 운영 상태는 상태를 가진 Temple이 확인합니다.
+
+`GET /internal/operators/{operatorUuid}/membership`은 운영자의 현재 소속 `templeUuid`와 `role`을 돌려줍니다. 소속이 없으면 `404 MEMBERSHIP_NOT_FOUND`입니다.
+
 ## 빌드·테스트
 
 macOS, Linux, Windows Git Bash:
