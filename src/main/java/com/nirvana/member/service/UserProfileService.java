@@ -154,6 +154,15 @@ public class UserProfileService {
                 UserProfileUpdated.TYPE, payload, LocalDateTime.ofInstant(now, ZoneOffset.UTC)));
     }
 
+    public void anonymize(UUID userUuid) {
+        transaction.executeWithoutResult(status -> {
+            UserProfile profile = profiles.lockActiveProfile(userUuid.toString())
+                    .orElseThrow(() -> new ProfileException(ErrorCode.PROFILE_NOT_FOUND));
+            String nickname = profile.anonymize(LocalDateTime.now(clock));
+            recordNicknameChange(userUuid, nickname);
+        });
+    }
+
     public boolean isNicknameAvailable(String nickname) {
         return profiles.countActiveNickname(nickname.strip()) == 0;
     }

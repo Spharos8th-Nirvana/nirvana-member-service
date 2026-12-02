@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.restdocs.mockmvc.MockMvcRestDocumentation.document;
 import static org.springframework.restdocs.mockmvc.MockMvcRestDocumentation.documentationConfiguration;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -528,6 +529,25 @@ class UserProfileApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath(operation + ".summary").value("내 프로필 수정"))
                 .andExpect(jsonPath(operation + ".responses['409'].description").value("NICKNAME_TAKEN"));
+    }
+
+    @Test
+    void anonymizesProfileAndQueuesWithdrawnNickname() throws Exception {
+        var profile = new UserProfile(USER_UUID, "테스트 회원", "산책", "KR");
+        when(profiles.lockActiveProfile(USER_UUID.toString())).thenReturn(Optional.of(profile), Optional.empty());
+
+        mvc.perform(delete(PATH, USER_UUID)).andExpect(status().isNoContent());
+        mvc.perform(delete(PATH, USER_UUID)).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("PROFILE_NOT_FOUND"));
+
+        assertThat(profile.getName()).isEqualTo("탈퇴한 회원");
+        assertThat(profile.getNickname()).isEqualTo("탈퇴한 회원");
+        assertThat(profile.getCountryCode()).isNull();
+        var saved = ArgumentCaptor.forClass(OutboxEvent.class);
+        verify(outboxEvents).save(saved.capture());
+        var payload = JsonMapper.builder().build().readTree(saved.getValue().getPayload());
+        assertThat(payload.path("nickname").stringValue()).isEqualTo("탈퇴한 회원");
+        assertThat(payload.size()).isEqualTo(5);
     }
 
     private void givenMyProfile() {
