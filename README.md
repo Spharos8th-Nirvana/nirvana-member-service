@@ -51,12 +51,6 @@ Gateway를 거치는 회원 API(내 프로필 조회, 닉네임 사용 가능 �
 
 시크릿은 `member.access.internal-token-secret`, 환경변수 `INTERNAL_TOKEN_SECRET`으로 설정합니다. Gateway·Auth와 같은 값이어야 하며 32자 이상입니다. 비어 있으면 기동은 하지만 위 API는 모두 401입니다.
 
-## Community용 닉네임 조회 API
-
-`GET /internal/profiles/{userUuid}/nickname`은 Community가 내부망에서 Member에 직접 호출합니다. 성공 응답의 `data`에는 `userUuid`와 `nickname`이 들어갑니다. 잘못된 UUID 형식은 `400 INVALID_REQUEST`, 활성 프로필이 없으면 `404 PROFILE_NOT_FOUND`를 반환합니다.
-
-이 조회는 서비스 인증 없이 동작합니다. 배포 환경에서는 Member 포트에 대한 직접 접근을 내부망에 한정하고, Gateway의 공개 라우트로 `/internal/**`에 접근할 수 없도록 설정합니다.
-
 ## 일반 회원 프로필 생성 API
 
 내부 HTTP API `POST /internal/profiles/{userUuid}`는 `X-Member-Service-Token` 헤더를 받습니다. 토큰은 Member의 `MEMBER_ACCESS_AUTH_SECRET`과 일치해야 합니다. 본문에는 `name`, `nickname`, 선택 항목 `countryCode`를 JSON으로 보냅니다. 생성에 성공하면 같은 UUID의 프로필과 함께 `201 Created`를 반환합니다.
