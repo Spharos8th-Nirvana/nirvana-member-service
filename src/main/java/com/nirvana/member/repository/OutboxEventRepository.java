@@ -18,4 +18,7 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, Long> 
     Optional<OutboxEvent> lockNextPending(@Param("now") LocalDateTime now);
 
     Optional<OutboxEvent> findByEventId(String eventId);
+
+    boolean existsByAggregateUuidAndEventTypeAndStatus(String aggregateUuid, String eventType,
+                                                       OutboxEvent.Status status);
 }

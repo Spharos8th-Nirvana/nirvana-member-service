@@ -1,11 +1,18 @@
 package com.nirvana.member.service;
 
+import com.nirvana.member.domain.OutboxEvent;
+import com.nirvana.member.dto.command.SignupProfileCommand;
+import com.nirvana.member.dto.event.ProfileCreated;
 import com.nirvana.member.dto.result.ProfileResult;
 import com.nirvana.member.domain.UserProfile;
 import com.nirvana.member.exception.ErrorCode;
 import com.nirvana.member.exception.ProfileException;
+import com.nirvana.member.repository.OutboxEventRepository;
+import com.nirvana.member.repository.ProcessedEventRepository;
 import com.nirvana.member.repository.UserProfileRepository;
 import java.sql.SQLException;
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -15,6 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class UserProfileService {
@@ -26,31 +34,72 @@ public class UserProfileService {
     private static final Pattern NICKNAME_UNIQUE_KEY =
             Pattern.compile("[.']UK_userProfiles_nicknameActive'$");
 
+    private static final String SIGNUP_EVENT_TYPE = "ProfileCreationRequested";
+    private static final String PROFILE_AGGREGATE = "PROFILE";
+
     private final UserProfileRepository profiles;
+    private final ProcessedEventRepository processedEvents;
+    private final OutboxEventRepository outbox;
+    private final ObjectMapper json;
+    private final Clock clock;
     private final TransactionTemplate transaction;
 
-    public UserProfileService(UserProfileRepository profiles, PlatformTransactionManager transactionManager) {
+    public UserProfileService(UserProfileRepository profiles, ProcessedEventRepository processedEvents,
+                              OutboxEventRepository outbox, ObjectMapper json, Clock clock,
+                              PlatformTransactionManager transactionManager) {
         this.profiles = profiles;
+        this.processedEvents = processedEvents;
+        this.outbox = outbox;
+        this.json = json;
+        this.clock = clock;
         this.transaction = new TransactionTemplate(transactionManager);
         this.transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    public void createFromSignup(UUID userUuid, String name, String countryCode) {
+    /**
+     * 가입 이벤트로 프로필을 만들고 완료 이벤트를 outbox에 기록한다 (MEM-01).
+     * 시도마다 한 트랜잭션에서 처리 기록·프로필·outbox를 함께 커밋하고, 닉네임이 겹치면 전체를 롤백한 뒤 다시 시도한다.
+     */
+    public void createFromSignup(SignupProfileCommand command) {
         int suffix = ThreadLocalRandom.current().nextInt(NICKNAME_SUFFIX_COUNT);
         for (int attempt = 1; attempt <= DEFAULT_NICKNAME_ATTEMPTS; attempt++) {
             String nickname = String.format(Locale.ROOT, "순례자%06d", suffix);
             try {
-                create(userUuid, name, nickname, countryCode);
+                transaction.executeWithoutResult(status -> acceptSignup(command, nickname));
                 return;
-            } catch (ProfileException exception) {
-                if (exception.errorCode() == ErrorCode.PROFILE_ALREADY_EXISTS) {
-                    return;
+            } catch (DataIntegrityViolationException exception) {
+                ErrorCode duplicate = duplicateKeyError(exception);
+                if (duplicate == null || attempt == DEFAULT_NICKNAME_ATTEMPTS) {
+                    throw exception;
                 }
+            } catch (ProfileException exception) {
                 if (exception.errorCode() != ErrorCode.NICKNAME_TAKEN || attempt == DEFAULT_NICKNAME_ATTEMPTS) {
                     throw exception;
                 }
-                suffix = (suffix + 1) % NICKNAME_SUFFIX_COUNT;
             }
+            // 닉네임 충돌이면 다음 번호로, 같은 회원 프로필이 동시에 만들어졌으면 다음 시도에서 기존 프로필을 보존한다.
+            suffix = (suffix + 1) % NICKNAME_SUFFIX_COUNT;
+        }
+    }
+
+    private void acceptSignup(SignupProfileCommand command, String nickname) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        String userUuid = command.userUuid().toString();
+        boolean firstDelivery = processedEvents.insertIfAbsent(
+                command.eventId().toString(), SIGNUP_EVENT_TYPE, now) == 1;
+        if (firstDelivery && !profiles.existsByUserUuid(userUuid)) {
+            if (profiles.countActiveNickname(nickname) > 0) {
+                throw new ProfileException(ErrorCode.NICKNAME_TAKEN);
+            }
+            profiles.saveAndFlush(new UserProfile(command.userUuid(), command.name().strip(), nickname,
+                    command.countryCode()));
+        }
+        // 같은 요청이 다시 왔다면 Auth가 완료 이벤트를 받지 못한 것이므로, 대기 중인 건이 없을 때 새로 등록한다 (AUTH-19 ⑤).
+        if (!outbox.existsByAggregateUuidAndEventTypeAndStatus(userUuid, ProfileCreated.TYPE,
+                OutboxEvent.Status.PENDING)) {
+            String payload = json.writeValueAsString(ProfileCreated.of(command.userUuid(), command.eventId()));
+            outbox.save(new OutboxEvent(UUID.randomUUID().toString(), PROFILE_AGGREGATE, userUuid,
+                    ProfileCreated.TYPE, payload, now));
         }
     }
 
@@ -78,14 +127,11 @@ public class UserProfileService {
                 return profiles.saveAndFlush(new UserProfile(userUuid, name.strip(), normalizedNickname, countryCode));
             });
         } catch (DataIntegrityViolationException exception) {
-            if (!(exception.getMostSpecificCause() instanceof SQLException sql)
-                    || sql.getErrorCode() != MYSQL_DUPLICATE_KEY || sql.getMessage() == null) {
-                throw exception;
-            }
-            if (PROFILE_UNIQUE_KEY.matcher(sql.getMessage()).find()) {
+            ErrorCode duplicate = duplicateKeyError(exception);
+            if (duplicate == ErrorCode.PROFILE_ALREADY_EXISTS) {
                 throw new ProfileException(ErrorCode.PROFILE_ALREADY_EXISTS);
             }
-            if (NICKNAME_UNIQUE_KEY.matcher(sql.getMessage()).find()) {
+            if (duplicate == ErrorCode.NICKNAME_TAKEN) {
                 // Recheck with a fresh snapshot after the failed insert has rolled back.
                 boolean profileExists = Boolean.TRUE.equals(
                         transaction.execute(status -> profiles.existsByUserUuid(userUuid.toString())));
@@ -93,5 +139,20 @@ public class UserProfileService {
             }
             throw exception;
         }
+    }
+
+    /** userProfiles 고유 제약 위반을 오류 코드로 바꾼다. 다른 제약이나 해석할 수 없는 오류면 null이다. */
+    private static ErrorCode duplicateKeyError(DataIntegrityViolationException exception) {
+        if (!(exception.getMostSpecificCause() instanceof SQLException sql)
+                || sql.getErrorCode() != MYSQL_DUPLICATE_KEY || sql.getMessage() == null) {
+            return null;
+        }
+        if (PROFILE_UNIQUE_KEY.matcher(sql.getMessage()).find()) {
+            return ErrorCode.PROFILE_ALREADY_EXISTS;
+        }
+        if (NICKNAME_UNIQUE_KEY.matcher(sql.getMessage()).find()) {
+            return ErrorCode.NICKNAME_TAKEN;
+        }
+        return null;
     }
 }
