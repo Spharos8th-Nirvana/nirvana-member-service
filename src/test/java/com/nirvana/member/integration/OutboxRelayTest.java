@@ -18,11 +18,16 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.LoggingProducerListener;
 import org.springframework.kafka.support.SendResult;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
+@ExtendWith(OutputCaptureExtension.class)
 class OutboxRelayTest {
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 2, 10, 0);
     private static final String TOPIC = "nirvana.member.profile-created";
@@ -84,6 +89,32 @@ class OutboxRelayTest {
         assertThat(event.getAttemptCount()).isEqualTo(1);
         assertThat(event.getLastError()).isEqualTo("IllegalStateException");
         assertThat(event.getNextAttemptAt()).isEqualTo(NOW.plusSeconds(2));
+    }
+
+    @Test
+    void logsRetryAsWarnAndOnlyFinalFailureAsError(CapturedOutput output) {
+        var event = event("ProfileCreated");
+        when(kafka.send(TOPIC, USER_UUID, PAYLOAD))
+                .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker down")));
+        when(outbox.findByEventId(EVENT_ID)).thenReturn(Optional.of(event));
+        when(outbox.lockNextPending(NOW)).thenReturn(Optional.of(event));
+
+        relay.publishNext();
+
+        assertThat(output).contains("WARN").contains("Outbox publish failed, will retry. eventId=" + EVENT_ID)
+                .doesNotContain("ERROR");
+
+        for (int i = 1; i < OutboxEvent.MAX_ATTEMPTS; i++) {
+            relay.publishNext();
+        }
+
+        assertThat(event.isFailed()).isTrue();
+        assertThat(output).contains("ERROR").contains("Outbox event FAILED. eventId=" + EVENT_ID);
+    }
+
+    @Test
+    void replacesSpringKafkaDefaultErrorLoggingListener() {
+        assertThat(OutboxRelay.kafkaProducerListener()).isNotInstanceOf(LoggingProducerListener.class);
     }
 
     @Test

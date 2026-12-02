@@ -74,7 +74,7 @@ Member는 Auth의 `ProfileCreationRequested` 이벤트를 받아 이름, 선택 
 - 처리 기록(`processedEvents`), 프로필, 완료 이벤트(`outboxEvents`의 `ProfileCreated`)를 한 트랜잭션에서 저장합니다. 닉네임이 겹치면 전체를 롤백하고 최대 5회 다시 시도합니다.
 - 같은 요청이 다시 오면 프로필은 그대로 두고, 대기 중인 `ProfileCreated`가 없을 때만 완료 이벤트를 새로 등록합니다.
 - `OutboxRelay`가 대기 중인 이벤트를 사용자 UUID 키로 발행합니다. 본문에는 `eventType`, `userUuid`, 원래 요청의 `requestEventId`가 들어갑니다. 완료 토픽은 `MEMBER_PROFILE_COMPLETED_TOPIC`으로 설정하며 기본값은 `nirvana.member.profile-created`입니다.
-- 발행에 실패하면 2^n초(최대 300초) 간격으로 다시 시도하고, 10번째 실패에서 `FAILED`로 바꾸고 ERROR 로그를 남깁니다. 발행 주기는 `MEMBER_OUTBOX_PUBLISH_INTERVAL_MS`(기본 1000), 발행기 사용 여부는 `MEMBER_OUTBOX_PUBLISHING_ENABLED`(기본 true)입니다.
+- 발행에 실패하면 2^n초(최대 300초) 간격으로 다시 시도하며 WARN 로그를 남깁니다. 10번째 실패에서 `FAILED`로 바꾸고 ERROR 로그를 남깁니다. Spring Kafka 기본 전송 실패 로그(`LoggingProducerListener`)는 쓰지 않습니다. 발행 주기는 `MEMBER_OUTBOX_PUBLISH_INTERVAL_MS`(기본 1000), 발행기 사용 여부는 `MEMBER_OUTBOX_PUBLISHING_ENABLED`(기본 true)입니다.
 
 ## 빌드·테스트
 

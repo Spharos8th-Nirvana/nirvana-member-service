@@ -12,8 +12,10 @@ import java.util.function.Consumer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.ProducerListener;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -81,8 +83,27 @@ class OutboxRelay {
             record(claimed.eventId(), event -> event.markPublished(now()));
             return true;
         }
-        record(claimed.eventId(), event -> event.recordFailure(now(), error));
+        record(claimed.eventId(), event -> {
+            event.recordFailure(now(), error);
+            if (!event.isFailed()) {
+                log.warn("Outbox publish failed, will retry. eventId={} eventType={} attemptCount={} lastError={} "
+                                + "nextAttemptAt={}", event.getEventId(), event.getEventType(),
+                        event.getAttemptCount(), event.getLastError(), event.getNextAttemptAt());
+            }
+        });
         return false;
+    }
+
+    /**
+     * Spring Boot 기본 LoggingProducerListener를 대체한다. 기본값은 전송 실패마다 키와 payload를 담아 ERROR를 남기는데,
+     * 발행기가 실패를 직접 기록하고 재시도하므로 재시도는 WARN, 최종 실패(FAILED)만 ERROR로 남긴다.
+     * 현재 Member에서 Kafka로 보내는 곳은 이 발행기뿐이다.
+     * KafkaTemplate이 이 빈을 필요로 하고 발행기는 KafkaTemplate을 주입받으므로, 순환 참조를 피하려고 static으로 둔다.
+     */
+    @Bean
+    static ProducerListener<Object, Object> kafkaProducerListener() {
+        return new ProducerListener<>() {
+        };
     }
 
     private String send(String topic, Claimed claimed) {
