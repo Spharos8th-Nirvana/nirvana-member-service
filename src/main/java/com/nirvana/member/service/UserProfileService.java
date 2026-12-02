@@ -97,8 +97,10 @@ public class UserProfileService {
         // 같은 요청이 다시 왔다면 Auth가 완료 이벤트를 받지 못한 것이므로, 대기 중인 건이 없을 때 새로 등록한다 (AUTH-19 ⑤).
         if (!outbox.existsByAggregateUuidAndEventTypeAndStatus(userUuid, ProfileCreated.TYPE,
                 OutboxEvent.Status.PENDING)) {
-            String payload = json.writeValueAsString(ProfileCreated.of(command.userUuid(), command.eventId()));
-            outbox.save(new OutboxEvent(UUID.randomUUID().toString(), PROFILE_AGGREGATE, userUuid,
+            UUID eventId = UUID.randomUUID();
+            String payload = json.writeValueAsString(
+                    ProfileCreated.of(eventId, command.userUuid(), command.eventId()));
+            outbox.save(new OutboxEvent(eventId.toString(), PROFILE_AGGREGATE, userUuid,
                     ProfileCreated.TYPE, payload, now));
         }
     }
