@@ -531,7 +531,7 @@ class UserProfileApiTest {
     }
 
     private void givenMyProfile() {
-        when(profiles.findByUserUuidAndDeletedAtIsNull(USER_UUID.toString()))
+        when(profiles.lockActiveProfile(USER_UUID.toString()))
                 .thenReturn(Optional.of(new UserProfile(USER_UUID, "테스트 회원", "산책", "KR")));
         when(profiles.saveAndFlush(any(UserProfile.class))).thenAnswer(invocation -> invocation.getArgument(0));
     }

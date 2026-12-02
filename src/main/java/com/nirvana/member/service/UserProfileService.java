@@ -124,7 +124,7 @@ public class UserProfileService {
         String normalizedNickname = nickname.strip();
         try {
             return transaction.execute(status -> {
-                UserProfile profile = profiles.findByUserUuidAndDeletedAtIsNull(userUuid.toString())
+                UserProfile profile = profiles.lockActiveProfile(userUuid.toString())
                         .orElseThrow(() -> new ProfileException(ErrorCode.PROFILE_NOT_FOUND));
                 if (profiles.countActiveNicknameOfOthers(normalizedNickname, userUuid.toString()) > 0) {
                     throw new ProfileException(ErrorCode.NICKNAME_TAKEN);
