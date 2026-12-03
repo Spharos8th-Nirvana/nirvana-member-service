@@ -124,7 +124,7 @@ public class UserProfileService {
         String normalizedNickname = nickname.strip();
         try {
             return transaction.execute(status -> {
-                UserProfile profile = profiles.findByUserUuidAndDeletedAtIsNull(userUuid.toString())
+                UserProfile profile = profiles.lockActiveProfile(userUuid.toString())
                         .orElseThrow(() -> new ProfileException(ErrorCode.PROFILE_NOT_FOUND));
                 if (profiles.countActiveNicknameOfOthers(normalizedNickname, userUuid.toString()) > 0) {
                     throw new ProfileException(ErrorCode.NICKNAME_TAKEN);
@@ -152,6 +152,15 @@ public class UserProfileService {
         String payload = json.writeValueAsString(UserProfileUpdated.of(eventId, userUuid, nickname, sourceVersion));
         outbox.save(new OutboxEvent(eventId.toString(), PROFILE_AGGREGATE, userUuid.toString(),
                 UserProfileUpdated.TYPE, payload, LocalDateTime.ofInstant(now, ZoneOffset.UTC)));
+    }
+
+    public void anonymize(UUID userUuid) {
+        transaction.executeWithoutResult(status -> {
+            UserProfile profile = profiles.lockActiveProfile(userUuid.toString())
+                    .orElseThrow(() -> new ProfileException(ErrorCode.PROFILE_NOT_FOUND));
+            String nickname = profile.anonymize(LocalDateTime.now(clock));
+            recordNicknameChange(userUuid, nickname);
+        });
     }
 
     public boolean isNicknameAvailable(String nickname) {

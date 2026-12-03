@@ -12,6 +12,8 @@ import java.util.UUID;
 @Entity
 @Table(name = "userProfiles")
 public class UserProfile {
+    private static final String WITHDRAWN_DISPLAY_NAME = "탈퇴한 회원";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -48,6 +50,14 @@ public class UserProfile {
         this.nickname = nickname;
         this.countryCode = countryCode;
         return nicknameChanged;
+    }
+
+    public String anonymize(LocalDateTime now) {
+        name = WITHDRAWN_DISPLAY_NAME;
+        nickname = WITHDRAWN_DISPLAY_NAME;
+        countryCode = null;
+        deletedAt = now;
+        return nickname;
     }
 
     public UUID getUserUuid() {
