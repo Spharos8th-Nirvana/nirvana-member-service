@@ -6,6 +6,7 @@ import com.nirvana.member.dto.event.UserProfileUpdated;
 import com.nirvana.member.repository.OutboxEventRepository;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -68,9 +69,10 @@ class OutboxRelay {
     boolean publishNext() {
         Claimed claimed = transaction.execute(status -> outbox.lockNextPending(now())
                 .map(event -> {
-                    event.claim(now().plusSeconds(CLAIM_SECONDS));
+                    LocalDateTime claimedUntil = now().plusSeconds(CLAIM_SECONDS).truncatedTo(ChronoUnit.MICROS);
+                    event.claim(claimedUntil);
                     return new Claimed(event.getEventId(), event.getEventType(),
-                            event.getAggregateUuid(), event.getPayload());
+                            event.getAggregateUuid(), event.getPayload(), claimedUntil);
                 })
                 .orElse(null));
         if (claimed == null) {
@@ -78,15 +80,15 @@ class OutboxRelay {
         }
         String topic = topics.get(claimed.eventType());
         if (topic == null) {
-            record(claimed.eventId(), event -> event.markFailed("Unknown eventType: " + claimed.eventType()));
+            record(claimed, event -> event.markFailed("Unknown eventType: " + claimed.eventType()));
             return true;
         }
         String error = send(topic, claimed);
         if (error == null) {
-            record(claimed.eventId(), event -> event.markPublished(now()));
+            record(claimed, event -> event.markPublished(now()));
             return true;
         }
-        record(claimed.eventId(), event -> {
+        record(claimed, event -> {
             event.recordFailure(now(), error);
             if (!event.isFailed()) {
                 log.warn("Outbox publish failed, will retry. eventId={} eventType={} attemptCount={} lastError={} "
@@ -124,20 +126,23 @@ class OutboxRelay {
         }
     }
 
-    private void record(String eventId, Consumer<OutboxEvent> change) {
-        transaction.executeWithoutResult(status -> outbox.findByEventId(eventId).ifPresent(event -> {
-            change.accept(event);
-            if (event.isFailed()) {
-                log.error("Outbox event FAILED. eventId={} eventType={} attemptCount={} lastError={}",
-                        event.getEventId(), event.getEventType(), event.getAttemptCount(), event.getLastError());
-            }
-        }));
+    private void record(Claimed claimed, Consumer<OutboxEvent> change) {
+        transaction.executeWithoutResult(status -> {
+            var currentClaim = outbox.lockClaim(claimed.eventId(), OutboxEvent.Status.PENDING, claimed.claimedUntil());
+            currentClaim.ifPresent(event -> {
+                change.accept(event);
+                if (event.isFailed()) {
+                    log.error("Outbox event FAILED. eventId={} eventType={} attemptCount={} lastError={}",
+                            event.getEventId(), event.getEventType(), event.getAttemptCount(), event.getLastError());
+                }
+            });
+        });
     }
 
     private LocalDateTime now() {
         return LocalDateTime.now(clock);
     }
 
-    private record Claimed(String eventId, String eventType, String key, String payload) {
+    private record Claimed(String eventId, String eventType, String key, String payload, LocalDateTime claimedUntil) {
     }
 }
