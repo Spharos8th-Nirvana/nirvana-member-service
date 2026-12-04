@@ -1,5 +1,9 @@
 package com.nirvana.member.controller;
 
+import com.nirvana.member.auth.AccountType;
+import com.nirvana.member.auth.CurrentAccount;
+import com.nirvana.member.auth.LoginAccount;
+import com.nirvana.member.auth.RequireAccountType;
 import com.nirvana.member.dto.request.MyProfileUpdateRequest;
 import com.nirvana.member.dto.request.NicknameAvailabilityRequest;
 import com.nirvana.member.dto.response.ApiResponse;
@@ -12,22 +16,19 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
+@RequireAccountType(AccountType.USER)
 @RequiredArgsConstructor
 class MyProfileController implements MyProfileApi {
-    private final GatewayProfileAccess access;
     private final UserProfileService profiles;
 
     @Override
     @GetMapping("/api/v1/profiles/me")
     public ApiResponse<ProfileResponse> get(
-            @RequestHeader(name = "X-Internal-Token", required = false) String token,
-            @RequestHeader(name = "X-User-Id", required = false) String userId,
-            @RequestHeader(name = "X-Account-Type", required = false) String accountType) {
-        var profile = profiles.findActiveProfile(access.requireUser(token, userId, accountType));
+            @LoginAccount CurrentAccount account) {
+        var profile = profiles.findActiveProfile(account.accountId());
         return ApiResponse.ok(new ProfileResponse(
                 profile.userUuid(), profile.name(), profile.nickname(), profile.countryCode()));
     }
@@ -35,11 +36,9 @@ class MyProfileController implements MyProfileApi {
     @Override
     @PutMapping("/api/v1/profiles/me")
     public ApiResponse<ProfileResponse> update(
-            @RequestHeader(name = "X-Internal-Token", required = false) String token,
-            @RequestHeader(name = "X-User-Id", required = false) String userId,
-            @RequestHeader(name = "X-Account-Type", required = false) String accountType,
+            @LoginAccount CurrentAccount account,
             @Valid @RequestBody MyProfileUpdateRequest request) {
-        var profile = profiles.updateMyProfile(access.requireUser(token, userId, accountType),
+        var profile = profiles.updateMyProfile(account.accountId(),
                 request.name(), request.nickname(), request.normalizedCountryCode());
         return ApiResponse.ok(new ProfileResponse(
                 profile.userUuid(), profile.name(), profile.nickname(), profile.countryCode()));
@@ -48,11 +47,8 @@ class MyProfileController implements MyProfileApi {
     @Override
     @PostMapping("/api/v1/profiles/nickname-availability")
     public ApiResponse<NicknameAvailabilityResponse> checkNickname(
-            @RequestHeader(name = "X-Internal-Token", required = false) String token,
-            @RequestHeader(name = "X-User-Id", required = false) String userId,
-            @RequestHeader(name = "X-Account-Type", required = false) String accountType,
+            @LoginAccount CurrentAccount account,
             @Valid @RequestBody NicknameAvailabilityRequest request) {
-        access.requireUser(token, userId, accountType);
         return ApiResponse.ok(new NicknameAvailabilityResponse(profiles.isNicknameAvailable(request.nickname())));
     }
 }

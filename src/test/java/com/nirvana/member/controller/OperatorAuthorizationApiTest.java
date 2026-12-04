@@ -37,16 +37,16 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
 
 @SpringBootTest(properties = {
+    "INTERNAL_TOKEN_SECRET=" + OperatorAuthorizationApiTest.INTERNAL_TOKEN_SECRET,
     "spring.kafka.listener.auto-startup=false",
     "member.outbox.publishing-enabled=false",
-    "member.access.internal-token-secret=" + OperatorAuthorizationApiTest.INTERNAL_TOKEN,
     "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
             + "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,"
             + "org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration"
 })
 @AutoConfigureMockMvc
 class OperatorAuthorizationApiTest {
-    static final String INTERNAL_TOKEN = "test-member-internal-secret-0123456789";
+    static final String INTERNAL_TOKEN_SECRET = "test-internal-token-secret-0123456789";
     private static final String STAFF_PATH = "/api/v1/temple-staff/{templeUuid}";
     private static final UUID EMPLOYEE = UUID.fromString("5ab7bb80-9c04-4851-8a68-148b699da4bd");
     private static final UUID OTHER_TEMPLE = UUID.fromString("7acfe764-82c3-4e72-973a-53877f2fbc16");
@@ -142,7 +142,7 @@ class OperatorAuthorizationApiTest {
         if (page != null) {
             request.param("page", page).param("size", size);
         }
-        return mvc.perform(request.header("X-Internal-Token", INTERNAL_TOKEN)
+        return mvc.perform(request.header("X-Internal-Token", INTERNAL_TOKEN_SECRET)
                 .header("X-User-Id", OPERATOR.toString()).header("X-Account-Type", type));
     }
 
@@ -153,7 +153,7 @@ class OperatorAuthorizationApiTest {
     }
 
     @Test
-    void allowsGrantedActionWithoutAnyToken() throws Exception {
+    void allowsGrantedActionWithoutHeaders() throws Exception {
         givenMember(TempleRole.STAFF);
         when(permissions.findByTempleUuidAndRole(TEMPLE.toString(), TempleRole.STAFF))
                 .thenReturn(Optional.of(new TempleRolePermission(TEMPLE, TempleRole.STAFF,
@@ -205,7 +205,7 @@ class OperatorAuthorizationApiTest {
     }
 
     @Test
-    void returnsMembershipWithoutAnyToken() throws Exception {
+    void returnsMembershipWithoutHeaders() throws Exception {
         givenMember(TempleRole.OWNER);
 
         mvc.perform(get(MEMBERSHIP_PATH, OPERATOR))
