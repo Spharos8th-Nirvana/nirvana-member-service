@@ -41,6 +41,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
@@ -58,10 +59,9 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(properties = {
+    "INTERNAL_TOKEN_SECRET=" + UserProfileApiTest.INTERNAL_TOKEN_SECRET,
     "spring.kafka.listener.auto-startup=false",
     "member.outbox.publishing-enabled=false",
-    "member.access.auth-secret=example-service-token",
-    "member.access.internal-token-secret=" + UserProfileApiTest.INTERNAL_TOKEN_SECRET,
     "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
             + "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,"
             + "org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration"
@@ -69,11 +69,11 @@ import tools.jackson.databind.json.JsonMapper;
 @AutoConfigureMockMvc
 @ExtendWith(RestDocumentationExtension.class)
 class UserProfileApiTest {
+    static final String INTERNAL_TOKEN_SECRET = "test-internal-token-secret-0123456789";
     private static final UUID USER_UUID = UUID.fromString("74497355-d7cb-494f-8220-e9eb186c1e8c");
     private static final String PATH = "/internal/profiles/{userUuid}";
     private static final String MY_PROFILE_PATH = "/api/v1/profiles/me";
     private static final String NICKNAME_AVAILABILITY_PATH = "/api/v1/profiles/nickname-availability";
-    static final String INTERNAL_TOKEN_SECRET = "test-internal-token-secret-0123456789";
     private static final String BODY = """
             {"name":"테스트 회원","nickname":"산책","countryCode":"kr"}
             """;
@@ -113,6 +113,7 @@ class UserProfileApiTest {
     @BeforeEach
     void setUp(RestDocumentationContextProvider restDocumentation) {
         mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("internalAuthFilter", FilterRegistrationBean.class).getFilter())
                 .apply(documentationConfiguration(restDocumentation).snippets()
                         .withTemplateFormat(TemplateFormats.markdown()))
                 .build();
@@ -169,7 +170,7 @@ class UserProfileApiTest {
     void requiresGeneralMemberForFavoriteStatus() throws Exception {
         mvc.perform(get(FAVORITE_STATUS_PATH).param("targetType", "TEMPLE").param("targetUuids", TEMPLE_UUID.toString()))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error.code").value("INVALID_INTERNAL_TOKEN"));
+                .andExpect(jsonPath("$.error.code").value("AUTHENTICATION_REQUIRED"));
         favoriteStatus("OPERATOR", "TEMPLE", TEMPLE_UUID.toString())
                 .andExpect(status().isForbidden());
 
@@ -181,6 +182,9 @@ class UserProfileApiTest {
         String operation = "$.paths['/api/v1/favorites/status'].get";
         applicationMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
+                .andExpect(jsonPath(operation + ".security[0].bearerAuth").isArray())
+                .andExpect(jsonPath(operation + ".parameters[?(@.in == 'header')]").isEmpty())
                 .andExpect(jsonPath(operation + ".parameters[?(@.name == 'targetType')].in").value(contains("query")))
                 .andExpect(jsonPath(operation + ".parameters[?(@.name == 'targetUuids')].in").value(contains("query")));
     }
@@ -230,18 +234,11 @@ class UserProfileApiTest {
     @Test
     void rejectsMalformedUserUuid() throws Exception {
         mvc.perform(post(PATH, "invalid-uuid")
-                        .header(UserProfileController.SERVICE_CREDENTIAL, "example-service-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(BODY))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"))
                 .andExpect(jsonPath("$.error.details").doesNotExist());
-    }
-
-    @Test
-    void rejectsMissingServiceToken() throws Exception {
-        expectError(mvc.perform(post(PATH, USER_UUID).contentType(MediaType.APPLICATION_JSON).content(BODY)),
-                401, "AUTHENTICATION_REQUIRED", "authentication-required");
     }
 
     @Test
@@ -297,13 +294,10 @@ class UserProfileApiTest {
         applicationMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath(operation + ".summary").value("일반 회원 프로필 생성"))
-                .andExpect(jsonPath(operation + ".parameters[?(@.name == 'X-Member-Service-Token')].required")
-                        .value(contains(true)))
                 .andExpect(jsonPath(operation + ".requestBody.required").value(true))
                 .andExpect(jsonPath(operation + ".responses['201'].content['application/json']").exists())
                 .andExpect(jsonPath(operation + ".responses['400'].description")
                         .value("VALIDATION_FAILED 또는 INVALID_REQUEST"))
-                .andExpect(jsonPath(operation + ".responses['401']").exists())
                 .andExpect(jsonPath(operation + ".responses['409'].description")
                         .value("PROFILE_ALREADY_EXISTS 또는 NICKNAME_TAKEN"))
                 .andExpect(jsonPath(operation + ".responses['500']").exists());
@@ -311,7 +305,6 @@ class UserProfileApiTest {
 
     private ResultActions submit(String body) throws Exception {
         return mvc.perform(post(PATH, USER_UUID)
-                .header(UserProfileController.SERVICE_CREDENTIAL, "example-service-token")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body));
     }
@@ -343,20 +336,17 @@ class UserProfileApiTest {
     }
 
     @Test
-    void rejectsMissingGatewayToken() throws Exception {
-        mvc.perform(get(MY_PROFILE_PATH))
+    void rejectsIdentityHeadersWithoutMatchingSecret() throws Exception {
+        var request = get(MY_PROFILE_PATH)
+                .header("X-User-Id", USER_UUID.toString())
+                .header("X-Account-Type", "USER");
+        mvc.perform(request)
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("INVALID_INTERNAL_TOKEN"));
-    }
-
-    @Test
-    void rejectsWrongOrBlankInternalToken() throws Exception {
-        queryMyProfile("USER", "wrong-internal-token-secret-0123456789")
+        mvc.perform(request.header("X-Internal-Token", "wrong-secret"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("INVALID_INTERNAL_TOKEN"));
-        queryMyProfile("USER", "")
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error.code").value("INVALID_INTERNAL_TOKEN"));
+        verifyNoInteractions(profiles);
     }
 
     @Test
@@ -367,7 +357,7 @@ class UserProfileApiTest {
     }
 
     @Test
-    void rejectsMissingOrMalformedUserIdEvenWithValidSecret() throws Exception {
+    void rejectsMissingOrMalformedUserId() throws Exception {
         mvc.perform(get(MY_PROFILE_PATH)
                         .header("X-Internal-Token", INTERNAL_TOKEN_SECRET)
                         .header("X-Account-Type", "USER"))
@@ -377,7 +367,8 @@ class UserProfileApiTest {
                         .header("X-Internal-Token", INTERNAL_TOKEN_SECRET)
                         .header("X-User-Id", "not-a-uuid")
                         .header("X-Account-Type", "USER"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INTERNAL_TOKEN"));
         verifyNoInteractions(profiles);
     }
 
@@ -575,12 +566,8 @@ class UserProfileApiTest {
     }
 
     private ResultActions queryMyProfile(String accountType) throws Exception {
-        return queryMyProfile(accountType, INTERNAL_TOKEN_SECRET);
-    }
-
-    private ResultActions queryMyProfile(String accountType, String internalToken) throws Exception {
         return mvc.perform(get(MY_PROFILE_PATH)
-                .header("X-Internal-Token", internalToken)
+                .header("X-Internal-Token", INTERNAL_TOKEN_SECRET)
                 .header("X-User-Id", USER_UUID.toString())
                 .header("X-Account-Type", accountType));
     }

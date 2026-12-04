@@ -31,6 +31,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
 
 @SpringBootTest(properties = {
+    "INTERNAL_TOKEN_SECRET=test-internal-token-secret-0123456789",
     "spring.kafka.listener.auto-startup=false",
     "member.outbox.publishing-enabled=false",
     "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
