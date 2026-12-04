@@ -13,7 +13,6 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -27,19 +26,14 @@ class UserProfileController implements UserProfileApi {
         profiles.anonymize(userUuid);
     }
 
-    static final String SERVICE_CREDENTIAL = "X-Member-Service-Token";
-
     private final UserProfileService profiles;
-    private final ProfileAccess access;
 
     @Override
     @PostMapping(path = "/internal/profiles/{userUuid}", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<ProfileResponse> create(
-            @RequestHeader(name = SERVICE_CREDENTIAL, required = false) String credential,
             @PathVariable("userUuid") UUID userUuid,
             @Valid @RequestBody ProfileRequest request) {
-        access.requireAuth(credential);
         return ApiResponse.ok(ProfileResponse.from(profiles.create(
                 userUuid, request.name(), request.nickname(), request.normalizedCountryCode())));
     }

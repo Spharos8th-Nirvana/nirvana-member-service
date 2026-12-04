@@ -18,9 +18,6 @@ interface UserProfileApi {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
                 description = "VALIDATION_FAILED 또는 INVALID_REQUEST",
                 content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
-                description = "AUTHENTICATION_REQUIRED",
-                content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
                 description = "PROFILE_ALREADY_EXISTS 또는 NICKNAME_TAKEN",
                 content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
@@ -29,8 +26,6 @@ interface UserProfileApi {
                 content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
     ApiResponse<ProfileResponse> create(
-            @Parameter(description = "Auth와 Member가 공유하는 서비스 토큰", required = true)
-            String credential,
             @Parameter(description = "Auth 일반 회원 UUID")
             UUID userUuid,
             ProfileRequest request);
