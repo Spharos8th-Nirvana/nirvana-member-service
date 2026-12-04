@@ -8,9 +8,9 @@
 - API 문서: [Swagger UI](http://localhost:8082/swagger-ui/index.html)
 - 기본 포트 / 헬스체크: `8082` (임시) / `GET /actuator/health`
 
-초기 설정 검증용 서비스이며 비즈니스 기능은 아직 구현하지 않았습니다.
+Auth 회원가입 요청에 필요한 일반 회원 프로필 등록을 제공합니다.
 포트는 임시값이며 담당자·백업 리뷰어·세부 데이터 소유 범위는 미정입니다.
-현재 기본 local 실행에는 JDK 21이 필요하며 외부 인프라 연결은 추가하지 않았습니다.
+로컬 실행에는 JDK 21과 초기화된 MySQL 스키마 `nirvana_member`가 필요합니다.
 헬스 체크: http://localhost:8082/actuator/health
 Config Repo 연결 시 서비스 설정 파일 이름: `member-service.yml` (파일 생성·연동은 별도 작업)
 
@@ -43,6 +43,62 @@ Config Repo 연결 시 서비스 설정 파일 이름: `member-service.yml` (파
 - 로컬 Swagger UI도 함께 사용하려면 `local,config-server`로 설정합니다.
 - `CONFIG_SERVER_URL` 기본값은 `http://localhost:8888`입니다.
 
+## 내 프로필 조회 API
+
+`GET /api/v1/profiles/me`는 Gateway가 전달한 `X-User-Id`의 회원 UUID로 활성 프로필을 조회합니다. 조회할 프로필이 없으면 `404 PROFILE_NOT_FOUND`를 반환합니다.
+
+## 내 프로필 수정 API
+
+`PUT /api/v1/profiles/me`는 본문의 `name`, `nickname`, 선택 항목 `countryCode`로 내 활성 프로필을 수정하고, 응답은 내 프로필 조회와 같은 형식입니다. 이름과 닉네임은 앞뒤 공백을 지우고 저장합니다.
+
+- 이름은 국가별 규칙(AUTH-96)으로 검증합니다. 대한민국은 한글 음절만, 그 외 국가는 문자·결합 부호·내부 공백·기호(- ' ’ .)만 허용하고 한글은 금지합니다. 국가를 고르지 않으면 한글 금지만 빼고 같은 규칙입니다. 어기면 `400 VALIDATION_FAILED`입니다. Auth 가입 검증과 같은 규칙이며 공통 모듈이 생기면 옮깁니다.
+- 다른 회원이 쓰는 닉네임이면 `409 NICKNAME_TAKEN`입니다. 동시에 같은 닉네임을 저장해 고유 제약에 걸려도 같은 오류입니다. 활성 프로필이 없으면 `404 PROFILE_NOT_FOUND`입니다.
+- 닉네임이 바뀐 경우에만 같은 트랜잭션에서 `outboxEvents`에 `UserProfileUpdated`를 기록하고 `OutboxRelay`가 사용자 UUID 키로 발행합니다(MEM-39). 본문은 `eventId`(outbox 행과 같음), `eventType`, `userUuid`, `nickname`, `sourceVersion`이며 이름 등 다른 개인정보는 넣지 않습니다. `sourceVersion`은 변경 시각(UTC epoch 마이크로초)으로, 받는 쪽은 저장된 값보다 낮으면 무시합니다.
+- 토픽은 `MEMBER_PROFILE_UPDATED_TOPIC`으로 설정하며 기본값은 `nirvana.member.profile-updated`입니다.
+
+Gateway를 거치는 회원·운영자 API는 공통 내부 인증 필터로 요청자 신원을 확인합니다. Gateway와 같은 `INTERNAL_TOKEN_SECRET`을 설정해야 하며 32자 미만이거나 비어 있으면 기동하지 않습니다. 신원 헤더가 없으면 로그인 필요 API에서 `401 AUTHENTICATION_REQUIRED`, 시크릿이 다르거나 신원 헤더가 잘못되면 `401 INVALID_INTERNAL_TOKEN`, 계정 유형에 권한이 없으면 `403 FORBIDDEN`입니다.
+
+## 일반 회원 프로필 생성 API
+
+내부 HTTP API `POST /internal/profiles/{userUuid}`는 내부망에서 Auth가 호출합니다. 본문에는 `name`, `nickname`, 선택 항목 `countryCode`를 JSON으로 보냅니다. 생성에 성공하면 같은 UUID의 프로필과 함께 `201 Created`를 반환합니다.
+
+MySQL 접속은 `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`로 설정합니다. 기본 주소는 `127.0.0.1:13306`입니다.
+
+DB 접속 시간대는 UTC로 고정합니다(팀 컨벤션 04·08). 접속 속성 `connectionTimeZone=UTC`, `forceConnectionTimeZoneToSession=true`로 세션 시간대를 UTC로 맞춰 `DEFAULT CURRENT_TIMESTAMP`도 UTC가 되게 하고, `preserveInstants=false`로 애플리케이션이 UTC로 넣은 `DATETIME`이 JVM 시간대(예: KST) 기준으로 다시 바뀌지 않게 합니다. 이 속성은 URL이 아니라 `application.yml`의 접속 속성으로 넣으므로 aws 프로필의 `DB_URL`(`member.env`)은 바꾸지 않아도 됩니다. `DB_URL`에 시간대 옵션을 따로 넣지 않습니다.
+
+## 가입 프로필 생성 이벤트
+
+Member는 Auth의 `ProfileCreationRequested` 이벤트를 받아 이름, 선택 국가 코드, 자동 생성한 기본 닉네임을 저장합니다. 동일 사용자 UUID의 프로필이 이미 있으면 기존 프로필을 유지합니다.
+
+- Kafka 접속은 `KAFKA_BOOTSTRAP_SERVERS`로 지정합니다. 기본값은 `localhost:9092`입니다.
+- 토픽은 Auth와 같은 `AUTH_USER_TOPIC`을 사용합니다. 기본값은 `nirvana.auth.user`입니다.
+- 컨슈머 그룹은 `MEMBER_PROFILE_EVENT_GROUP_ID`로 설정합니다. 기본값은 `member-profile-creation`입니다.
+- 저장에 실패하면 해당 레코드를 재시도합니다. 잘못된 이벤트 형식은 토픽·파티션·오프셋을 로그에 남기고 건너뜁니다.
+- 처리 기록(`processedEvents`), 프로필, 완료 이벤트(`outboxEvents`의 `ProfileCreated`)를 한 트랜잭션에서 저장합니다. 닉네임이 겹치면 전체를 롤백하고 최대 5회 다시 시도합니다.
+- 같은 요청이 다시 오면 프로필은 그대로 두고, 대기 중인 `ProfileCreated`가 없을 때만 완료 이벤트를 새로 등록합니다.
+- `OutboxRelay`가 대기 중인 이벤트를 사용자 UUID 키로 발행합니다. 본문에는 outbox 행과 같은 `eventId`(Auth 멱등 키), `eventType`, `userUuid`, 원래 요청의 `requestEventId`가 들어갑니다. 완료 토픽은 `MEMBER_PROFILE_COMPLETED_TOPIC`으로 설정하며 기본값은 `nirvana.member.profile-created`입니다.
+- 발행에 실패하면 2^n초(최대 300초) 간격으로 다시 시도하며 WARN 로그를 남깁니다. 10번째 실패에서 `FAILED`로 바꾸고 ERROR 로그를 남깁니다. Spring Kafka 기본 전송 실패 로그(`LoggingProducerListener`)는 쓰지 않습니다. 발행 주기는 `MEMBER_OUTBOX_PUBLISH_INTERVAL_MS`(기본 1000), 발행기 사용 여부는 `MEMBER_OUTBOX_PUBLISHING_ENABLED`(기본 true)입니다.
+
+## 운영자 권한 확인·소속 조회 내부 API
+
+Temple·Booking 등 다른 서비스가 운영자 요청을 인가할 때 호출합니다. 서비스 간 `/internal/**` 호출은 인증 토큰 없이 받으며, 배포 환경에서는 Member 포트를 내부망에만 열고 Gateway에서 `/internal/**`을 막습니다.
+
+`POST /internal/operator-authorizations/check`는 본문 `operatorUuid`, `templeUuid`, `action`으로 현재 소속·역할·권한을 확인합니다. 응답 `data`는 `allowed`, `role`, `reason`이며, 거부도 `200`에 `allowed=false`로 돌려줍니다.
+
+| 판단 | 결과 |
+|---|---|
+| 소속이 없음 | 거부 `NOT_MEMBER` (`role` 없음) |
+| 다른 사찰 소속 | 거부 `OTHER_TEMPLE` (`role` 없음) |
+| OWNER | 모든 작업 허용. 역할 권한 표를 보지 않습니다(MEM-31) |
+| OWNER 전용 작업을 다른 역할이 요청 | 거부 `OWNER_ONLY` (MEM-22) |
+| TRAINEE의 쓰기 작업 | 권한 표 값과 관계없이 거부 `PERMISSION_DENIED` (MEM-27) |
+| 역할 권한 행이 없음 | 거부 `PERMISSION_NOT_CONFIGURED`. 기본 권한을 주지 않습니다(MEM-32) |
+| 그 외 | `templeRolePermissions`의 같은 이름 컬럼 값. 거부면 `PERMISSION_DENIED` |
+
+`action`은 권한 컬럼 19개(`templeRead`, `programRead`, `programCreate`, `programUpdate`, `programStatusUpdate`, `scheduleRead`, `scheduleCreate`, `scheduleUpdate`, `scheduleStatusUpdate`, `bookingRead`, `bookingCancel`, `bookingAttendance`, `paymentRead`, `refundRead`, `reviewRead`, `reviewManage`, `stampRead`, `stampUpdate`, `noticeManage`)와 OWNER 전용 7개(`templeUpdate`, `templeStatusUpdate`, `templeCapacityUpdate`, `staffCreate`, `staffDelete`, `staffRoleUpdate`, `rolePermissionUpdate`)입니다. 이 밖의 값은 `400 INVALID_REQUEST`입니다. 사찰 운영 상태는 상태를 가진 Temple이 확인합니다.
+
+`GET /internal/operators/{operatorUuid}/membership`은 운영자의 현재 소속 `templeUuid`와 `role`을 돌려줍니다. 소속이 없으면 `404 MEMBERSHIP_NOT_FOUND`입니다.
+
 ## 빌드·테스트
 
 macOS, Linux, Windows Git Bash:
@@ -58,8 +114,12 @@ Windows PowerShell:
 ```
 
 JAR만 빌드하려면 bootJar를 사용합니다.
-현재 기본 CI는 develop·main 대상 PR에서 bootJar를 실행합니다.
-build에 포함된 테스트 실행과 CI의 실제 검사 범위는 구분해서 확인하세요.
+develop·main 대상 PR의 CI는 빌드, 테스트, REST Docs 생성을 실행합니다.
+
+### API 문서
+
+- local 프로필에서 Swagger UI는 `http://localhost:8082/swagger-ui/index.html`, OpenAPI JSON은 `http://localhost:8082/v3/api-docs`에서 확인할 수 있습니다.
+- `./gradlew restDocs` 또는 Windows에서 `.\gradlew.bat restDocs`를 실행하면 테스트를 거쳐 `build/docs/member-api.md`를 생성합니다. 문서에는 프로필 등록과 오류별 HTTP 요청·응답 예시가 포함됩니다. `.\gradlew.bat build`에도 같은 검증이 포함됩니다.
 
 ## 개발 규칙
 
