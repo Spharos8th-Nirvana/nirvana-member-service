@@ -1,6 +1,5 @@
 package com.nirvana.member.exception;
 
-import com.nirvana.member.auth.InternalAuthException;
 import com.nirvana.member.dto.response.ApiResponse;
 import java.util.Objects;
 import org.slf4j.Logger;
@@ -24,15 +23,6 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(ProfileException.class)
     ResponseEntity<ApiResponse<Void>> profileError(ProfileException exception) {
         return respond(exception.errorCode());
-    }
-
-    @ExceptionHandler(InternalAuthException.class)
-    ResponseEntity<ApiResponse<Void>> internalAuthError(InternalAuthException exception) {
-        return respond(switch (exception.reason()) {
-            case INVALID_INTERNAL_TOKEN -> ErrorCode.INVALID_INTERNAL_TOKEN;
-            case UNAUTHORIZED -> ErrorCode.AUTHENTICATION_REQUIRED;
-            case FORBIDDEN -> ErrorCode.FORBIDDEN;
-        });
     }
 
     @Override

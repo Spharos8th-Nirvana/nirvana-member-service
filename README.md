@@ -56,11 +56,13 @@ Config Repo 연결 시 서비스 설정 파일 이름: `member-service.yml` (파
 - 닉네임이 바뀐 경우에만 같은 트랜잭션에서 `outboxEvents`에 `UserProfileUpdated`를 기록하고 `OutboxRelay`가 사용자 UUID 키로 발행합니다(MEM-39). 본문은 `eventId`(outbox 행과 같음), `eventType`, `userUuid`, `nickname`, `sourceVersion`이며 이름 등 다른 개인정보는 넣지 않습니다. `sourceVersion`은 변경 시각(UTC epoch 마이크로초)으로, 받는 쪽은 저장된 값보다 낮으면 무시합니다.
 - 토픽은 `MEMBER_PROFILE_UPDATED_TOPIC`으로 설정하며 기본값은 `nirvana.member.profile-updated`입니다.
 
-Gateway를 거치는 회원·운영자 API는 공통 내부 인증 필터로 요청자 신원을 확인합니다. Gateway와 같은 `INTERNAL_TOKEN_SECRET`을 설정해야 하며 32자 미만이거나 비어 있으면 기동하지 않습니다. 신원 헤더가 없으면 로그인 필요 API에서 `401 AUTHENTICATION_REQUIRED`, 시크릿이 다르거나 신원 헤더가 잘못되면 `401 INVALID_INTERNAL_TOKEN`, 계정 유형에 권한이 없으면 `403 FORBIDDEN`입니다.
+Gateway를 거치는 회원 API(내 프로필 조회·수정, 닉네임 사용 가능 확인, 즐겨찾기 상태 조회)는 `X-Internal-Token`이 공유 시크릿과 같을 때만 `X-User-Id`와 `X-Account-Type`을 신뢰합니다(결정 34). 시크릿이 없거나 다르면 `401 INVALID_INTERNAL_TOKEN`, 일반 회원(`USER`)이 아니면 `403 FORBIDDEN`입니다.
+
+시크릿은 `member.access.internal-token-secret`, 환경변수 `INTERNAL_TOKEN_SECRET`으로 설정합니다. Gateway·Auth와 같은 값이어야 하며 32자 이상입니다. 비어 있으면 기동은 하지만 위 API는 모두 401입니다.
 
 ## 일반 회원 프로필 생성 API
 
-내부 HTTP API `POST /internal/profiles/{userUuid}`는 내부망에서 Auth가 호출합니다. 본문에는 `name`, `nickname`, 선택 항목 `countryCode`를 JSON으로 보냅니다. 생성에 성공하면 같은 UUID의 프로필과 함께 `201 Created`를 반환합니다.
+내부 HTTP API `POST /internal/profiles/{userUuid}`는 `X-Member-Service-Token` 헤더를 받습니다. 토큰은 Member의 `MEMBER_ACCESS_AUTH_SECRET`과 일치해야 합니다. 본문에는 `name`, `nickname`, 선택 항목 `countryCode`를 JSON으로 보냅니다. 생성에 성공하면 같은 UUID의 프로필과 함께 `201 Created`를 반환합니다.
 
 MySQL 접속은 `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`로 설정합니다. 기본 주소는 `127.0.0.1:13306`입니다.
 
