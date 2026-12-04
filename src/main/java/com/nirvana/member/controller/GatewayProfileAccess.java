@@ -11,7 +11,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Gateway가 전달한 일반 회원 요청을 확인한다 (AUTH-36, 결정 34).
+ * Gateway가 전달한 계정 요청을 확인한다 (AUTH-36, 결정 34).
  * X-Internal-Token이 공유 시크릿과 같을 때만 X-User-Id와 X-Account-Type을 신뢰한다.
  */
 @Slf4j
@@ -35,12 +35,20 @@ class GatewayProfileAccess {
     }
 
     UUID requireUser(String token, String userId, String accountType) {
+        return requireAccount(token, userId, accountType, "USER");
+    }
+
+    UUID requireOperator(String token, String userId, String accountType) {
+        return requireAccount(token, userId, accountType, "OPERATOR");
+    }
+
+    private UUID requireAccount(String token, String userId, String accountType, String requiredAccountType) {
         // 길이가 달라도 비교 시간이 같도록 해시끼리 비교한다
         if (expectedDigest == null || token == null || !MessageDigest.isEqual(expectedDigest, digest(token))) {
             throw invalidToken();
         }
         UUID userUuid = parseUserUuid(userId);
-        if (!"USER".equals(accountType)) {
+        if (!requiredAccountType.equals(accountType)) {
             throw new ProfileException(ErrorCode.FORBIDDEN);
         }
         return userUuid;

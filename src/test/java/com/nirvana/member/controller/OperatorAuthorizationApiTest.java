@@ -1,6 +1,7 @@
 package com.nirvana.member.controller;
 
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.util.ReflectionTestUtils.setField;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -17,6 +18,8 @@ import com.nirvana.member.repository.ProcessedEventRepository;
 import com.nirvana.member.repository.TempleMemberRepository;
 import com.nirvana.member.repository.TempleRolePermissionRepository;
 import com.nirvana.member.repository.UserProfileRepository;
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -24,6 +27,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -33,12 +39,18 @@ import org.springframework.transaction.PlatformTransactionManager;
 @SpringBootTest(properties = {
     "spring.kafka.listener.auto-startup=false",
     "member.outbox.publishing-enabled=false",
+    "member.access.internal-token-secret=" + OperatorAuthorizationApiTest.INTERNAL_TOKEN,
     "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
             + "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration,"
             + "org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration"
 })
 @AutoConfigureMockMvc
 class OperatorAuthorizationApiTest {
+    static final String INTERNAL_TOKEN = "test-member-internal-secret-0123456789";
+    private static final String STAFF_PATH = "/api/v1/temple-staff/{templeUuid}";
+    private static final UUID EMPLOYEE = UUID.fromString("5ab7bb80-9c04-4851-8a68-148b699da4bd");
+    private static final UUID OTHER_TEMPLE = UUID.fromString("7acfe764-82c3-4e72-973a-53877f2fbc16");
+
     private static final String CHECK_PATH = "/internal/operator-authorizations/check";
     private static final String MEMBERSHIP_PATH = "/internal/operators/{operatorUuid}/membership";
     private static final UUID OPERATOR = UUID.fromString("5f0c7d2e-8a51-4c3e-9d0b-2a6f1e4b7c90");
@@ -67,6 +79,78 @@ class OperatorAuthorizationApiTest {
 
     @MockitoBean
     private PlatformTransactionManager transactionManager;
+
+    @Test
+    void listsOnlyRequestedTempleStaffWithStablePaging() throws Exception {
+        givenMember(TempleRole.OWNER);
+        var page = PageRequest.of(1, 2, Sort.by("createdAt", "id").descending());
+        when(members.findAllByTempleUuidAndRoleNot(TEMPLE.toString(), TempleRole.OWNER, page))
+                .thenReturn(new PageImpl<>(List.of(employee()), page, 3));
+
+        staffGet(STAFF_PATH, TEMPLE, "OPERATOR", null, "1", "2")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].operatorUuid").value(EMPLOYEE.toString()))
+                .andExpect(jsonPath("$.data.items[0].templeUuid").value(TEMPLE.toString()))
+                .andExpect(jsonPath("$.data.items[0].role").value("STAFF"))
+                .andExpect(jsonPath("$.data.items[0].createdAt").value("2026-12-02T04:30:00Z"))
+                .andExpect(jsonPath("$.data.page").value(1))
+                .andExpect(jsonPath("$.data.size").value(2))
+                .andExpect(jsonPath("$.data.totalElements").value(3));
+    }
+
+    @Test
+    void returnsScopedStaffDetailOrNotFound() throws Exception {
+        givenMember(TempleRole.OWNER);
+        when(members.findByTempleUuidAndOperatorUuidAndRoleNot(
+                TEMPLE.toString(), EMPLOYEE.toString(), TempleRole.OWNER)).thenReturn(Optional.of(employee()));
+
+        staffGet(STAFF_PATH + "/{operatorUuid}", TEMPLE, "OPERATOR", EMPLOYEE, null, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.operatorUuid").value(EMPLOYEE.toString()));
+        staffGet(STAFF_PATH + "/{operatorUuid}", TEMPLE, "OPERATOR", OPERATOR, null, null)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("STAFF_NOT_FOUND"));
+    }
+
+    @Test
+    void deniesStaffReadsWithoutCurrentTempleOwnership() throws Exception {
+        givenMember(TempleRole.OWNER);
+        staffGet(STAFF_PATH, OTHER_TEMPLE, "OPERATOR", null, null, null)
+                .andExpect(status().isForbidden());
+        givenMember(TempleRole.MANAGER);
+        staffGet(STAFF_PATH + "/{operatorUuid}", TEMPLE, "OPERATOR", EMPLOYEE, null, null)
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void validatesGatewayIdentityAndPage() throws Exception {
+        mvc.perform(get(STAFF_PATH, TEMPLE)).andExpect(status().isUnauthorized());
+        staffGet(STAFF_PATH, TEMPLE, "USER", null, null, null)
+                .andExpect(status().isForbidden());
+        staffGet(STAFF_PATH, TEMPLE, "OPERATOR", null, "-1", "101")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        staffGet(STAFF_PATH, TEMPLE, "OPERATOR", null, "2147483647", "20")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        verifyNoInteractions(members);
+    }
+
+    private ResultActions staffGet(String path, UUID temple, String type, UUID employeeUuid,
+                                   String page, String size) throws Exception {
+        var request = employeeUuid == null ? get(path, temple) : get(path, temple, employeeUuid);
+        if (page != null) {
+            request.param("page", page).param("size", size);
+        }
+        return mvc.perform(request.header("X-Internal-Token", INTERNAL_TOKEN)
+                .header("X-User-Id", OPERATOR.toString()).header("X-Account-Type", type));
+    }
+
+    private static TempleMember employee() {
+        var member = new TempleMember(EMPLOYEE, TEMPLE, TempleRole.STAFF);
+        setField(member, "createdAt", LocalDateTime.of(2026, 12, 2, 4, 30));
+        return member;
+    }
 
     @Test
     void allowsGrantedActionWithoutAnyToken() throws Exception {
