@@ -8,6 +8,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 /** 운영자의 사찰 소속(templeMembers). 운영자는 한 사찰에만 소속된다 (MEM-12). */
@@ -31,6 +32,9 @@ public class TempleMember {
     @Column(nullable = false)
     private TempleRole role;
 
+    @Column(nullable = false, insertable = false, updatable = false)
+    private LocalDateTime createdAt;
+
     protected TempleMember() {
     }
 
@@ -51,6 +55,10 @@ public class TempleMember {
 
     public TempleRole getRole() {
         return role;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
     }
 
     public boolean belongsTo(UUID templeUuid) {
