@@ -10,6 +10,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface TempleMemberRepository extends JpaRepository<TempleMember, Long> {
     Optional<TempleMember> findByOperatorUuid(String operatorUuid);
 
+    boolean existsByTempleUuidAndRole(String templeUuid, TempleRole role);
+
     Page<TempleMember> findAllByTempleUuidAndRoleNot(String templeUuid, TempleRole role, Pageable pageable);
 
     Optional<TempleMember> findByTempleUuidAndOperatorUuidAndRoleNot(
