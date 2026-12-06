@@ -98,6 +98,17 @@ Member는 Temple의 `TempleUpserted` 이벤트를 받아 사찰 OWNER 소속(`te
 - `GET /api/v1/temple-staff/{templeUuid}/{operatorUuid}`: 직원 한 명의 `operatorUuid`, `templeUuid`, `role`, `createdAt`입니다. 그 사찰 직원이 아니면(다른 사찰 소속, OWNER 본인 포함) `404 STAFF_NOT_FOUND`입니다.
 - `createdAt`은 `templeMembers.createdAt`(UTC)입니다.
 
+## 역할별 권한 조회·수정 API
+
+사찰 OWNER가 본인 사찰의 역할별 기능 권한을 조회하고 바꿉니다(MEM-25~27). 직원 조회와 같이 그 사찰의 현재 OWNER만 호출할 수 있습니다.
+
+- `GET /api/v1/temple-staff/{templeUuid}/role-permissions`: `items[{role, permissions}]`를 MANAGER·STAFF·TRAINEE 순서로 돌려줍니다. `permissions`는 권한 컬럼 19개(`templeRead` … `noticeManage`)의 허용 여부입니다. 권한 행이 없는 역할(사찰 등록 이벤트 처리 전 등)은 목록에서 빠집니다.
+- `PATCH /api/v1/temple-staff/{templeUuid}/role-permissions/{role}`: `role`은 `MANAGER` 또는 `STAFF`입니다. 본문 `{"permissions": {"programUpdate": true}}`처럼 보낸 항목만 바꾸고, 응답은 바뀐 뒤의 `role`과 `permissions` 전체입니다.
+  - `400 VALIDATION_FAILED`: `TRAINEE`(조회 전용 고정)·`OWNER`·그 밖의 역할, 빈 `permissions`, 정의되지 않은 권한 이름, OWNER 전용 작업 이름(`staffCreate` 등), 값이 `null`
+  - `404 ROLE_PERMISSION_NOT_FOUND`: 그 역할의 권한 행이 없음. 기본 권한을 임의로 만들지 않습니다(MEM-32).
+- 수정할 때 행을 잠가 동시에 다른 항목을 바꿔도 한쪽 변경이 덮어쓰이지 않습니다.
+- 권한 확인 API는 요청마다 DB 값을 읽으므로 바뀐 권한은 다음 요청부터 적용됩니다(MEM-30).
+
 ## 운영자 권한 확인·소속 조회 내부 API
 
 Temple·Booking 등 다른 서비스가 운영자 요청을 인가할 때 호출합니다. 서비스 간 `/internal/**` 호출은 인증 토큰 없이 받으며, 배포 환경에서는 Member 포트를 내부망에만 열고 Gateway에서 `/internal/**`을 막습니다.
