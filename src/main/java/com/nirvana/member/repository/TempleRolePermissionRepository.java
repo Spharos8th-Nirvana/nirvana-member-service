@@ -13,6 +13,8 @@ import org.springframework.data.repository.query.Param;
 public interface TempleRolePermissionRepository extends JpaRepository<TempleRolePermission, Long> {
     Optional<TempleRolePermission> findByTempleUuidAndRole(String templeUuid, TempleRole role);
 
+    boolean existsByTempleUuidAndRole(String templeUuid, TempleRole role);
+
     List<TempleRolePermission> findAllByTempleUuid(String templeUuid);
 
     /** 권한 수정용. 동시에 다른 항목을 바꿔도 한쪽 변경이 덮어쓰이지 않도록 행을 잠근다. */

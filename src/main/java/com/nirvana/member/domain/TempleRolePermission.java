@@ -9,6 +9,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -51,7 +52,35 @@ public class TempleRolePermission {
     private boolean stampUpdate;
     private boolean noticeManage;
 
+    /** 신규 사찰 역할별 기본 권한. 명세 'Member 기본 권한' 시트 값이다 (MEM-24). */
+    private static final Map<TempleRole, Set<OperatorAction>> DEFAULTS = Map.of(
+            TempleRole.MANAGER, EnumSet.of(
+                    OperatorAction.TEMPLE_READ, OperatorAction.PROGRAM_READ, OperatorAction.PROGRAM_CREATE,
+                    OperatorAction.PROGRAM_UPDATE, OperatorAction.PROGRAM_STATUS_UPDATE, OperatorAction.SCHEDULE_READ,
+                    OperatorAction.SCHEDULE_CREATE, OperatorAction.SCHEDULE_UPDATE,
+                    OperatorAction.SCHEDULE_STATUS_UPDATE, OperatorAction.BOOKING_READ,
+                    OperatorAction.BOOKING_CANCEL, OperatorAction.BOOKING_ATTENDANCE, OperatorAction.PAYMENT_READ,
+                    OperatorAction.REFUND_READ, OperatorAction.REVIEW_READ, OperatorAction.REVIEW_MANAGE,
+                    OperatorAction.STAMP_READ, OperatorAction.STAMP_UPDATE, OperatorAction.NOTICE_MANAGE),
+            TempleRole.STAFF, EnumSet.of(
+                    OperatorAction.TEMPLE_READ, OperatorAction.PROGRAM_READ, OperatorAction.SCHEDULE_READ,
+                    OperatorAction.BOOKING_READ, OperatorAction.BOOKING_CANCEL, OperatorAction.BOOKING_ATTENDANCE,
+                    OperatorAction.PAYMENT_READ, OperatorAction.REVIEW_READ, OperatorAction.STAMP_READ,
+                    OperatorAction.STAMP_UPDATE),
+            TempleRole.TRAINEE, EnumSet.of(
+                    OperatorAction.TEMPLE_READ, OperatorAction.PROGRAM_READ, OperatorAction.SCHEDULE_READ,
+                    OperatorAction.BOOKING_READ, OperatorAction.REVIEW_READ, OperatorAction.STAMP_READ));
+
     protected TempleRolePermission() {
+    }
+
+    /** 신규 사찰의 역할 권한 행을 기본값으로 만든다. MANAGER·STAFF·TRAINEE만 받는다. */
+    public static TempleRolePermission defaults(UUID templeUuid, TempleRole role) {
+        Set<OperatorAction> granted = DEFAULTS.get(role);
+        if (granted == null) {
+            throw new IllegalArgumentException("기본 권한이 없는 역할이다: " + role);
+        }
+        return new TempleRolePermission(templeUuid, role, granted);
     }
 
     /** granted에 든 권한 컬럼 작업만 허용한다. OWNER 역할과 OWNER 전용 작업은 받지 않는다. */

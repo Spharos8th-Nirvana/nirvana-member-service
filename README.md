@@ -79,6 +79,17 @@ Member는 Auth의 `ProfileCreationRequested` 이벤트를 받아 이름, 선택 
 - `OutboxRelay`가 대기 중인 이벤트를 사용자 UUID 키로 발행합니다. 본문에는 outbox 행과 같은 `eventId`(Auth 멱등 키), `eventType`, `userUuid`, 원래 요청의 `requestEventId`가 들어갑니다. 완료 토픽은 `MEMBER_PROFILE_COMPLETED_TOPIC`으로 설정하며 기본값은 `nirvana.member.profile-created`입니다.
 - 발행에 실패하면 2^n초(최대 300초) 간격으로 다시 시도하며 WARN 로그를 남깁니다. 10번째 실패에서 `FAILED`로 바꾸고 ERROR 로그를 남깁니다. Spring Kafka 기본 전송 실패 로그(`LoggingProducerListener`)는 쓰지 않습니다. 발행 주기는 `MEMBER_OUTBOX_PUBLISH_INTERVAL_MS`(기본 1000), 발행기 사용 여부는 `MEMBER_OUTBOX_PUBLISHING_ENABLED`(기본 true)입니다.
 
+## 사찰 등록 이벤트
+
+Member는 Temple의 `TempleUpserted` 이벤트를 받아 사찰 OWNER 소속(`templeMembers`)과 MANAGER·STAFF·TRAINEE 역할별 기본 권한(`templeRolePermissions`)을 만듭니다(MEM-23·24·34~36). 본문에서 `eventType`, `eventId`, `templeUuid`, `ownerOperatorUuid`만 읽고 나머지 필드는 무시합니다. 같은 토픽의 다른 이벤트 종류도 무시합니다.
+
+- 토픽은 `TEMPLE_EVENT_TOPIC`(기본값 `nirvana.temple.temple`), 컨슈머 그룹은 `MEMBER_TEMPLE_EVENT_GROUP_ID`(기본값 `member-temple-membership`)로 설정합니다. 토픽 기본값은 임시값이며 Kafka 이벤트 정리 논의 후 확정합니다.
+- 처리 기록(`processedEvents`), OWNER 소속, 역할별 권한을 한 트랜잭션에서 저장합니다. 같은 `eventId`는 무시합니다.
+- 같은 사찰 이벤트가 다시 오면 이미 있는 행은 바꾸지 않고 빠진 행만 만듭니다. OWNER가 바꾼 권한 값은 그대로 둡니다.
+- 기본 권한은 명세 'Member 기본 권한' 시트 값입니다. TRAINEE는 조회 권한만 받습니다.
+- OWNER가 이미 다른 사찰 소속이거나 다른 역할이면, 또는 사찰에 다른 OWNER가 있으면 소속을 바꾸지 않고 ERROR 로그를 남깁니다. 역할별 권한은 그대로 준비합니다. OWNER 변경은 이번 범위가 아닙니다.
+- 저장에 실패하면 전체를 롤백하고 해당 레코드를 다시 처리합니다. 잘못된 이벤트 형식은 토픽·파티션·오프셋을 로그에 남기고 건너뜁니다.
+
 ## 사찰 직원 조회 API
 
 사찰 OWNER가 본인 사찰 직원을 조회합니다(MEM-07·08). 운영자(`OPERATOR`) 계정이면서 그 사찰의 현재 OWNER여야 하며, 아니면 `403 FORBIDDEN`입니다. OWNER 본인은 직원 관리 대상이 아니므로 목록과 상세에서 뺍니다.
