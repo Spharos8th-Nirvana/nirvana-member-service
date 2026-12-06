@@ -8,6 +8,7 @@ import com.nirvana.member.dto.result.ProfileResult;
 import com.nirvana.member.domain.UserProfile;
 import com.nirvana.member.exception.ErrorCode;
 import com.nirvana.member.exception.ProfileException;
+import com.nirvana.member.repository.FavoriteRepository;
 import com.nirvana.member.repository.OutboxEventRepository;
 import com.nirvana.member.repository.ProcessedEventRepository;
 import com.nirvana.member.repository.UserProfileRepository;
@@ -44,16 +45,18 @@ public class UserProfileService {
     private final UserProfileRepository profiles;
     private final ProcessedEventRepository processedEvents;
     private final OutboxEventRepository outbox;
+    private final FavoriteRepository favorites;
     private final ObjectMapper json;
     private final Clock clock;
     private final TransactionTemplate transaction;
 
     public UserProfileService(UserProfileRepository profiles, ProcessedEventRepository processedEvents,
-                              OutboxEventRepository outbox, ObjectMapper json, Clock clock,
-                              PlatformTransactionManager transactionManager) {
+                              OutboxEventRepository outbox, FavoriteRepository favorites, ObjectMapper json,
+                              Clock clock, PlatformTransactionManager transactionManager) {
         this.profiles = profiles;
         this.processedEvents = processedEvents;
         this.outbox = outbox;
+        this.favorites = favorites;
         this.json = json;
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactionManager);
@@ -154,13 +157,24 @@ public class UserProfileService {
                 UserProfileUpdated.TYPE, payload, LocalDateTime.ofInstant(now, ZoneOffset.UTC)));
     }
 
+    /**
+     * 탈퇴 완료 회원의 프로필을 익명화하고 즐겨찾기를 모두 지운다 (MEM-06·45).
+     * 프로필이 없어도(생성 전 탈퇴, 이미 익명화) 즐겨찾기는 지운 뒤 PROFILE_NOT_FOUND로 알린다. Auth는 이를 완료로 처리한다.
+     */
     public void anonymize(UUID userUuid) {
-        transaction.executeWithoutResult(status -> {
-            UserProfile profile = profiles.lockActiveProfile(userUuid.toString())
-                    .orElseThrow(() -> new ProfileException(ErrorCode.PROFILE_NOT_FOUND));
-            String nickname = profile.anonymize(LocalDateTime.now(clock));
+        boolean anonymized = Boolean.TRUE.equals(transaction.execute(status -> {
+            favorites.deleteAllOfUser(userUuid.toString());
+            var profile = profiles.lockActiveProfile(userUuid.toString());
+            if (profile.isEmpty()) {
+                return false;
+            }
+            String nickname = profile.get().anonymize(LocalDateTime.now(clock));
             recordNicknameChange(userUuid, nickname);
-        });
+            return true;
+        }));
+        if (!anonymized) {
+            throw new ProfileException(ErrorCode.PROFILE_NOT_FOUND);
+        }
     }
 
     public boolean isNicknameAvailable(String nickname) {

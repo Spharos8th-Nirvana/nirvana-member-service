@@ -109,6 +109,18 @@ Member는 Temple의 `TempleUpserted` 이벤트를 받아 사찰 OWNER 소속(`te
 - 수정할 때 행을 잠가 동시에 다른 항목을 바꿔도 한쪽 변경이 덮어쓰이지 않습니다.
 - 권한 확인 API는 요청마다 DB 값을 읽으므로 바뀐 권한은 다음 요청부터 적용됩니다(MEM-30).
 
+## 즐겨찾기 API
+
+일반 회원(`USER`)이 사찰·프로그램을 즐겨찾기합니다(MEM-40~45). `targetType`은 `TEMPLE` 또는 `PROGRAM`입니다.
+
+- `POST /api/v1/favorites`: 본문 `targetType`, `targetUuid`. 새로 추가하면 `201`, 이미 있으면 `200`이며 응답은 `targetType`, `targetUuid`, `createdAt`입니다. 같은 대상을 동시에 추가해도 고유 제약으로 한 행만 남습니다.
+- `DELETE /api/v1/favorites/{targetType}/{targetUuid}`: `204`. 이미 없어도 `204`입니다.
+- `GET /api/v1/favorites?targetType=TEMPLE&page=0&size=20`: 탭별 최근 추가순 목록입니다. `targetType`은 필수이고 `page`는 0 이상(기본 0), `size`는 1~100(기본 20)입니다. 응답 `data`는 `items[{targetType, targetUuid, createdAt}]`, `page`, `size`, `totalElements`입니다.
+- `GET /api/v1/favorites/status?targetType=&targetUuids=`: 상세·목록 화면 하트 표시용 즐겨찾기 여부입니다(최대 50개).
+- 대상 사찰·프로그램이 실제로 있는지는 아직 확인하지 않습니다. Member에 카탈로그 데이터가 없어 Kafka 이벤트 정리 뒤 추가합니다.
+- 운영 종료·판매 종료된 대상도 목록에서 지우지 않습니다. 카드 내용과 상태 표시는 화면이 카탈로그 조회와 조합합니다.
+- 탈퇴 익명화(`DELETE /internal/profiles/{userUuid}`) 때 회원의 즐겨찾기를 모두 지웁니다. 프로필이 없어 `404 PROFILE_NOT_FOUND`를 돌려줄 때도 즐겨찾기는 지웁니다.
+
 ## 운영자 권한 확인·소속 조회 내부 API
 
 Temple·Booking 등 다른 서비스가 운영자 요청을 인가할 때 호출합니다. 서비스 간 `/internal/**` 호출은 인증 토큰 없이 받으며, 배포 환경에서는 Member 포트를 내부망에만 열고 Gateway에서 `/internal/**`을 막습니다.
