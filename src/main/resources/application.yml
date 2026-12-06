@@ -10,6 +10,11 @@ member:
     completed-topic: ${MEMBER_PROFILE_COMPLETED_TOPIC:nirvana.member.profile-created}
     updated-topic: ${MEMBER_PROFILE_UPDATED_TOPIC:nirvana.member.profile-updated}
     group-id: ${MEMBER_PROFILE_EVENT_GROUP_ID:member-profile-creation}
+  # 사찰 등록 이벤트(TempleUpserted)를 받는 토픽과 소비 그룹
+  # 임시값: Temple이 아직 발행하지 않아 토픽 이름이 정해지지 않았다. Kafka 이벤트 정리 논의 후 확정 필요
+  temple-events:
+    topic: ${TEMPLE_EVENT_TOPIC:nirvana.temple.temple}
+    group-id: ${MEMBER_TEMPLE_EVENT_GROUP_ID:member-temple-membership}
   # outboxEvents 발행기. 끄면 이벤트가 PENDING으로 쌓이기만 한다.
   outbox:
     publishing-enabled: ${MEMBER_OUTBOX_PUBLISHING_ENABLED:true}
