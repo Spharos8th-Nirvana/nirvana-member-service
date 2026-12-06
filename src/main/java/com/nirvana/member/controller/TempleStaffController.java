@@ -1,0 +1,47 @@
+package com.nirvana.member.controller;
+
+import com.nirvana.member.auth.AccountType;
+import com.nirvana.member.auth.CurrentAccount;
+import com.nirvana.member.auth.LoginAccount;
+import com.nirvana.member.auth.RequireAccountType;
+import com.nirvana.member.dto.request.StaffPageRequest;
+import com.nirvana.member.dto.response.ApiResponse;
+import com.nirvana.member.dto.response.StaffPageResponse;
+import com.nirvana.member.dto.result.StaffResult;
+import com.nirvana.member.service.TempleStaffService;
+import jakarta.validation.Valid;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** 사찰 OWNER의 직원 조회 (MEM-07·08). OWNER 본인은 관리 대상이 아니므로 목록·상세에서 뺀다. */
+@RestController
+@RequireAccountType(AccountType.OPERATOR)
+@RequestMapping("/api/v1/temple-staff/{templeUuid}")
+@RequiredArgsConstructor
+class TempleStaffController implements TempleStaffApi {
+    private final TempleStaffService staff;
+
+    @Override
+    @GetMapping
+    public ApiResponse<StaffPageResponse> list(
+            @LoginAccount CurrentAccount account,
+            @PathVariable("templeUuid") UUID templeUuid,
+            @Valid @ModelAttribute StaffPageRequest page) {
+        return ApiResponse.ok(StaffPageResponse.from(
+                staff.list(account.accountId(), templeUuid, page.page(), page.size())));
+    }
+
+    @Override
+    @GetMapping("/{operatorUuid}")
+    public ApiResponse<StaffResult> get(
+            @LoginAccount CurrentAccount account,
+            @PathVariable("templeUuid") UUID templeUuid,
+            @PathVariable("operatorUuid") UUID operatorUuid) {
+        return ApiResponse.ok(staff.get(account.accountId(), templeUuid, operatorUuid));
+    }
+}
