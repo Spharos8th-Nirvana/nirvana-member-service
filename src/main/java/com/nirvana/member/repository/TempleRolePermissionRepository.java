@@ -7,4 +7,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface TempleRolePermissionRepository extends JpaRepository<TempleRolePermission, Long> {
     Optional<TempleRolePermission> findByTempleUuidAndRole(String templeUuid, TempleRole role);
+
+    boolean existsByTempleUuidAndRole(String templeUuid, TempleRole role);
 }
