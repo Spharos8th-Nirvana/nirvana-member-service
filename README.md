@@ -90,6 +90,14 @@ Member는 Temple의 `TempleUpserted` 이벤트를 받아 사찰 OWNER 소속(`te
 - OWNER가 이미 다른 사찰 소속이거나 다른 역할이면, 또는 사찰에 다른 OWNER가 있으면 소속을 바꾸지 않고 ERROR 로그를 남깁니다. 역할별 권한은 그대로 준비합니다. OWNER 변경은 이번 범위가 아닙니다.
 - 저장에 실패하면 전체를 롤백하고 해당 레코드를 다시 처리합니다. 잘못된 이벤트 형식은 토픽·파티션·오프셋을 로그에 남기고 건너뜁니다.
 
+## 사찰 직원 조회 API
+
+사찰 OWNER가 본인 사찰 직원을 조회합니다(MEM-07·08). 운영자(`OPERATOR`) 계정이면서 그 사찰의 현재 OWNER여야 하며, 아니면 `403 FORBIDDEN`입니다. OWNER 본인은 직원 관리 대상이 아니므로 목록과 상세에서 뺍니다.
+
+- `GET /api/v1/temple-staff/{templeUuid}?page=0&size=20`: 최근 소속순 목록입니다. `page`는 0 이상(기본 0), `size`는 1~100(기본 20)이며 벗어나면 `400 VALIDATION_FAILED`입니다. 응답 `data`는 `items[{operatorUuid, templeUuid, role, createdAt}]`, `page`, `size`, `totalElements`입니다.
+- `GET /api/v1/temple-staff/{templeUuid}/{operatorUuid}`: 직원 한 명의 `operatorUuid`, `templeUuid`, `role`, `createdAt`입니다. 그 사찰 직원이 아니면(다른 사찰 소속, OWNER 본인 포함) `404 STAFF_NOT_FOUND`입니다.
+- `createdAt`은 `templeMembers.createdAt`(UTC)입니다.
+
 ## 운영자 권한 확인·소속 조회 내부 API
 
 Temple·Booking 등 다른 서비스가 운영자 요청을 인가할 때 호출합니다. 서비스 간 `/internal/**` 호출은 인증 토큰 없이 받으며, 배포 환경에서는 Member 포트를 내부망에만 열고 Gateway에서 `/internal/**`을 막습니다.
