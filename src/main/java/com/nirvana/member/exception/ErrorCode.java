@@ -3,7 +3,6 @@ package com.nirvana.member.exception;
 import org.springframework.http.HttpStatus;
 
 public enum ErrorCode {
-    PROFILE_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 등록된 프로필입니다."),
     NICKNAME_TAKEN(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
     INVALID_REQUEST(HttpStatus.BAD_REQUEST, "요청 형식을 확인해주세요."),
     VALIDATION_FAILED(HttpStatus.BAD_REQUEST, "입력값을 확인해주세요."),

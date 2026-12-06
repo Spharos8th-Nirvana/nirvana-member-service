@@ -75,8 +75,7 @@ public class UserProfileService {
                 transaction.executeWithoutResult(status -> acceptSignup(command, nickname));
                 return;
             } catch (DataIntegrityViolationException exception) {
-                ErrorCode duplicate = duplicateKeyError(exception);
-                if (duplicate == null || attempt == DEFAULT_NICKNAME_ATTEMPTS) {
+                if (duplicateKey(exception) == null || attempt == DEFAULT_NICKNAME_ATTEMPTS) {
                     throw exception;
                 }
             } catch (ProfileException exception) {
@@ -141,7 +140,7 @@ public class UserProfileService {
                         profile.getCountryCode());
             });
         } catch (DataIntegrityViolationException exception) {
-            if (duplicateKeyError(exception) == ErrorCode.NICKNAME_TAKEN) {
+            if (duplicateKey(exception) == DuplicateKey.NICKNAME) {
                 throw new ProfileException(ErrorCode.NICKNAME_TAKEN);
             }
             throw exception;
@@ -181,44 +180,19 @@ public class UserProfileService {
         return profiles.countActiveNickname(nickname.strip()) == 0;
     }
 
-    public UserProfile create(UUID userUuid, String name, String nickname, String countryCode) {
-        String normalizedNickname = nickname.strip();
-        try {
-            return transaction.execute(status -> {
-                if (profiles.existsByUserUuid(userUuid.toString())) {
-                    throw new ProfileException(ErrorCode.PROFILE_ALREADY_EXISTS);
-                }
-                if (profiles.countActiveNickname(normalizedNickname) > 0) {
-                    throw new ProfileException(ErrorCode.NICKNAME_TAKEN);
-                }
-                return profiles.saveAndFlush(new UserProfile(userUuid, name.strip(), normalizedNickname, countryCode));
-            });
-        } catch (DataIntegrityViolationException exception) {
-            ErrorCode duplicate = duplicateKeyError(exception);
-            if (duplicate == ErrorCode.PROFILE_ALREADY_EXISTS) {
-                throw new ProfileException(ErrorCode.PROFILE_ALREADY_EXISTS);
-            }
-            if (duplicate == ErrorCode.NICKNAME_TAKEN) {
-                // Recheck with a fresh snapshot after the failed insert has rolled back.
-                boolean profileExists = Boolean.TRUE.equals(
-                        transaction.execute(status -> profiles.existsByUserUuid(userUuid.toString())));
-                throw new ProfileException(profileExists ? ErrorCode.PROFILE_ALREADY_EXISTS : ErrorCode.NICKNAME_TAKEN);
-            }
-            throw exception;
-        }
-    }
+    private enum DuplicateKey { PROFILE, NICKNAME }
 
-    /** userProfiles 고유 제약 위반을 오류 코드로 바꾼다. 다른 제약이나 해석할 수 없는 오류면 null이다. */
-    private static ErrorCode duplicateKeyError(DataIntegrityViolationException exception) {
+    /** 위반한 userProfiles 고유 제약. 다른 제약이나 해석할 수 없는 오류면 null이다. */
+    private static DuplicateKey duplicateKey(DataIntegrityViolationException exception) {
         if (!(exception.getMostSpecificCause() instanceof SQLException sql)
                 || sql.getErrorCode() != MYSQL_DUPLICATE_KEY || sql.getMessage() == null) {
             return null;
         }
         if (PROFILE_UNIQUE_KEY.matcher(sql.getMessage()).find()) {
-            return ErrorCode.PROFILE_ALREADY_EXISTS;
+            return DuplicateKey.PROFILE;
         }
         if (NICKNAME_UNIQUE_KEY.matcher(sql.getMessage()).find()) {
-            return ErrorCode.NICKNAME_TAKEN;
+            return DuplicateKey.NICKNAME;
         }
         return null;
     }

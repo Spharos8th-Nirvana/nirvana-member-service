@@ -60,11 +60,11 @@ def restDocs = tasks.register('restDocs') {
     outputs.file(document)
     doLast {
         def scenarios = [
-            'created': '201 프로필 생성',
+            'updated': '200 프로필 수정',
             'validation-failed': '400 입력값 검증 실패',
             'invalid-country-code': '400 지원하지 않는 국가 코드',
             'invalid-request': '400 잘못된 요청 형식',
-            'profile-already-exists': '409 같은 UUID의 프로필 존재',
+            'profile-not-found': '404 프로필 없음',
             'nickname-taken': '409 닉네임 중복',
             'internal-error': '500 서버 오류'
         ]
@@ -76,7 +76,7 @@ def restDocs = tasks.register('restDocs') {
         }
         def output = document.get().asFile
         output.parentFile.mkdirs()
-        output.setText("# 일반 회원 프로필 생성 API\n\n" + sections.join('\n\n'), 'UTF-8')
+        output.setText("# 내 프로필 수정 API (PUT /api/v1/profiles/me)\n\n" + sections.join('\n\n'), 'UTF-8')
     }
 }
 
