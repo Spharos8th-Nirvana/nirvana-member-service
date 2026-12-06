@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -539,6 +540,18 @@ class UserProfileApiTest {
         var payload = JsonMapper.builder().build().readTree(saved.getValue().getPayload());
         assertThat(payload.path("nickname").stringValue()).isEqualTo("탈퇴한 회원");
         assertThat(payload.size()).isEqualTo(5);
+        verify(favorites, times(2)).deleteAllOfUser(USER_UUID.toString());
+    }
+
+    @Test
+    void deletesFavoritesEvenWhenProfileDoesNotExist() throws Exception {
+        when(profiles.lockActiveProfile(USER_UUID.toString())).thenReturn(Optional.empty());
+
+        mvc.perform(delete(PATH, USER_UUID)).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("PROFILE_NOT_FOUND"));
+
+        verify(favorites).deleteAllOfUser(USER_UUID.toString());
+        verify(outboxEvents, never()).save(any());
     }
 
     private void givenMyProfile() {
