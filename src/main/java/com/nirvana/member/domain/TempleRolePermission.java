@@ -8,6 +8,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
@@ -93,26 +94,56 @@ public class TempleRolePermission {
     }
 
     private void grant(OperatorAction action) {
+        set(action, true);
+    }
+
+    /**
+     * 보낸 권한만 바꾼다 (MEM-26). OWNER 전용 작업은 받지 않는다.
+     * TRAINEE 쓰기 권한 금지는 수정 가능한 역할을 MANAGER·STAFF로 제한해 지킨다.
+     */
+    public void change(Map<OperatorAction, Boolean> changes) {
+        if (role == TempleRole.TRAINEE) {
+            throw new IllegalStateException("TRAINEE 권한은 바꿀 수 없다.");
+        }
+        changes.forEach(this::set);
+    }
+
+    /** 권한 컬럼 19개의 현재 값. 순서는 {@link OperatorAction} 선언 순서다. */
+    public Map<OperatorAction, Boolean> permissions() {
+        Map<OperatorAction, Boolean> values = new EnumMap<>(OperatorAction.class);
+        for (OperatorAction action : OperatorAction.values()) {
+            if (!action.ownerOnly()) {
+                values.put(action, allows(action));
+            }
+        }
+        return values;
+    }
+
+    public TempleRole getRole() {
+        return role;
+    }
+
+    private void set(OperatorAction action, boolean value) {
         switch (action) {
-            case TEMPLE_READ -> templeRead = true;
-            case PROGRAM_READ -> programRead = true;
-            case PROGRAM_CREATE -> programCreate = true;
-            case PROGRAM_UPDATE -> programUpdate = true;
-            case PROGRAM_STATUS_UPDATE -> programStatusUpdate = true;
-            case SCHEDULE_READ -> scheduleRead = true;
-            case SCHEDULE_CREATE -> scheduleCreate = true;
-            case SCHEDULE_UPDATE -> scheduleUpdate = true;
-            case SCHEDULE_STATUS_UPDATE -> scheduleStatusUpdate = true;
-            case BOOKING_READ -> bookingRead = true;
-            case BOOKING_CANCEL -> bookingCancel = true;
-            case BOOKING_ATTENDANCE -> bookingAttendance = true;
-            case PAYMENT_READ -> paymentRead = true;
-            case REFUND_READ -> refundRead = true;
-            case REVIEW_READ -> reviewRead = true;
-            case REVIEW_MANAGE -> reviewManage = true;
-            case STAMP_READ -> stampRead = true;
-            case STAMP_UPDATE -> stampUpdate = true;
-            case NOTICE_MANAGE -> noticeManage = true;
+            case TEMPLE_READ -> templeRead = value;
+            case PROGRAM_READ -> programRead = value;
+            case PROGRAM_CREATE -> programCreate = value;
+            case PROGRAM_UPDATE -> programUpdate = value;
+            case PROGRAM_STATUS_UPDATE -> programStatusUpdate = value;
+            case SCHEDULE_READ -> scheduleRead = value;
+            case SCHEDULE_CREATE -> scheduleCreate = value;
+            case SCHEDULE_UPDATE -> scheduleUpdate = value;
+            case SCHEDULE_STATUS_UPDATE -> scheduleStatusUpdate = value;
+            case BOOKING_READ -> bookingRead = value;
+            case BOOKING_CANCEL -> bookingCancel = value;
+            case BOOKING_ATTENDANCE -> bookingAttendance = value;
+            case PAYMENT_READ -> paymentRead = value;
+            case REFUND_READ -> refundRead = value;
+            case REVIEW_READ -> reviewRead = value;
+            case REVIEW_MANAGE -> reviewManage = value;
+            case STAMP_READ -> stampRead = value;
+            case STAMP_UPDATE -> stampUpdate = value;
+            case NOTICE_MANAGE -> noticeManage = value;
             case TEMPLE_UPDATE, TEMPLE_STATUS_UPDATE, TEMPLE_CAPACITY_UPDATE, STAFF_CREATE, STAFF_DELETE,
                  STAFF_ROLE_UPDATE, ROLE_PERMISSION_UPDATE ->
                     throw new IllegalArgumentException("OWNER 전용 작업은 역할 권한에 저장하지 않는다: " + action.code());
