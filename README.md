@@ -58,9 +58,7 @@ Config Repo 연결 시 서비스 설정 파일 이름: `member-service.yml` (파
 
 Gateway를 거치는 회원·운영자 API는 공통 내부 인증 필터로 요청자 신원을 확인합니다. Gateway와 같은 `INTERNAL_TOKEN_SECRET`을 설정해야 하며 32자 미만이거나 비어 있으면 기동하지 않습니다. 신원 헤더가 없으면 로그인 필요 API에서 `401 AUTHENTICATION_REQUIRED`, 시크릿이 다르거나 신원 헤더가 잘못되면 `401 INVALID_INTERNAL_TOKEN`, 계정 유형에 권한이 없으면 `403 FORBIDDEN`입니다.
 
-## 일반 회원 프로필 생성 API
-
-내부 HTTP API `POST /internal/profiles/{userUuid}`는 내부망에서 Auth가 호출합니다. 본문에는 `name`, `nickname`, 선택 항목 `countryCode`를 JSON으로 보냅니다. 생성에 성공하면 같은 UUID의 프로필과 함께 `201 Created`를 반환합니다.
+## DB 접속
 
 MySQL 접속은 `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`로 설정합니다. 기본 주소는 `127.0.0.1:13306`입니다.
 
@@ -68,7 +66,7 @@ DB 접속 시간대는 UTC로 고정합니다(팀 컨벤션 04·08). 접속 속�
 
 ## 가입 프로필 생성 이벤트
 
-Member는 Auth의 `ProfileCreationRequested` 이벤트를 받아 이름, 선택 국가 코드, 자동 생성한 기본 닉네임을 저장합니다. 동일 사용자 UUID의 프로필이 이미 있으면 기존 프로필을 유지합니다.
+Member는 Auth의 `ProfileCreationRequested` 이벤트를 받아 이름, 선택 국가 코드, 자동 생성한 기본 닉네임을 저장합니다. 일반 회원 프로필은 이 이벤트로만 만들어지며, 예전 내부 생성 API(`POST /internal/profiles/{userUuid}`)는 삭제했습니다. 동일 사용자 UUID의 프로필이 이미 있으면 기존 프로필을 유지합니다.
 
 - Kafka 접속은 `KAFKA_BOOTSTRAP_SERVERS`로 지정합니다. 기본값은 `localhost:9092`입니다.
 - 토픽은 Auth와 같은 `AUTH_USER_TOPIC`을 사용합니다. 기본값은 `nirvana.auth.user`입니다.
@@ -161,7 +159,7 @@ develop·main 대상 PR의 CI는 빌드, 테스트, REST Docs 생성을 실행�
 ### API 문서
 
 - local 프로필에서 Swagger UI는 `http://localhost:8082/swagger-ui/index.html`, OpenAPI JSON은 `http://localhost:8082/v3/api-docs`에서 확인할 수 있습니다.
-- `./gradlew restDocs` 또는 Windows에서 `.\gradlew.bat restDocs`를 실행하면 테스트를 거쳐 `build/docs/member-api.md`를 생성합니다. 문서에는 프로필 등록과 오류별 HTTP 요청·응답 예시가 포함됩니다. `.\gradlew.bat build`에도 같은 검증이 포함됩니다.
+- `./gradlew restDocs` 또는 Windows에서 `.\gradlew.bat restDocs`를 실행하면 테스트를 거쳐 `build/docs/member-api.md`를 생성합니다. 문서에는 내 프로필 수정(`PUT /api/v1/profiles/me`)의 성공·오류별 HTTP 요청·응답 예시가 포함됩니다. `.\gradlew.bat build`에도 같은 검증이 포함됩니다.
 
 ## 개발 규칙
 
