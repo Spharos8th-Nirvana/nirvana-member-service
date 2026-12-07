@@ -16,6 +16,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.nirvana.member.domain.OutboxEvent;
+import com.nirvana.member.repository.FavoriteRepository;
 import com.nirvana.member.repository.OutboxEventRepository;
 import com.nirvana.member.repository.ProcessedEventRepository;
 import com.nirvana.member.repository.UserProfileRepository;
@@ -53,7 +54,7 @@ class ProfileCreationListenerTest {
     private final OutboxEventRepository outbox = mock(OutboxEventRepository.class);
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private final ProfileCreationListener listener = new ProfileCreationListener(json, VALIDATORS.getValidator(),
-            new UserProfileService(profiles, processedEvents, outbox, json,
+            new UserProfileService(profiles, processedEvents, outbox, mock(FavoriteRepository.class), json,
                     Clock.fixed(NOW.toInstant(ZoneOffset.UTC), ZoneOffset.UTC), transactions));
 
     @AfterAll

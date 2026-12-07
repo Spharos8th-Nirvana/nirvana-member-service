@@ -6,9 +6,8 @@ import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.blankOrNullString;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.argThat;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -53,7 +52,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.json.JsonMapper;
@@ -74,9 +72,6 @@ class UserProfileApiTest {
     private static final String PATH = "/internal/profiles/{userUuid}";
     private static final String MY_PROFILE_PATH = "/api/v1/profiles/me";
     private static final String NICKNAME_AVAILABILITY_PATH = "/api/v1/profiles/nickname-availability";
-    private static final String BODY = """
-            {"name":"테스트 회원","nickname":"산책","countryCode":"kr"}
-            """;
     private static final String FAVORITE_STATUS_PATH = "/api/v1/favorites/status";
     private static final UUID TEMPLE_UUID = UUID.fromString("61373043-9d01-4d6b-82e7-f2e460af20fe");
     private static final UUID OTHER_TEMPLE_UUID = UUID.fromString("3a55512b-2cfd-4d5e-afb1-2760581d6b7f");
@@ -118,20 +113,6 @@ class UserProfileApiTest {
                         .withTemplateFormat(TemplateFormats.markdown()))
                 .build();
         when(transactionManager.getTransaction(any())).thenAnswer(invocation -> new SimpleTransactionStatus());
-    }
-
-    @Test
-    void createsProfileAndNormalizesCountryCode() throws Exception {
-        when(profiles.saveAndFlush(any(UserProfile.class))).thenAnswer(invocation -> invocation.getArgument(0));
-
-        submit(BODY)
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data.userUuid").value(USER_UUID.toString()))
-                .andExpect(jsonPath("$.data.name").value("테스트 회원"))
-                .andExpect(jsonPath("$.data.nickname").value("산책"))
-                .andExpect(jsonPath("$.data.countryCode").value("KR"))
-                .andDo(document("profiles/created"));
     }
 
     @Test
@@ -196,119 +177,6 @@ class UserProfileApiTest {
                 .header("X-Account-Type", accountType)
                 .param("targetType", targetType)
                 .param("targetUuids", targetUuids));
-    }
-
-    @Test
-    void rejectsMissingFields() throws Exception {
-        var result = submit("{}")
-                .andExpect(jsonPath("$.error.details[*].field", containsInAnyOrder("name", "nickname")))
-                .andExpect(jsonPath("$.error.details[0].reason", not(blankOrNullString())))
-                .andExpect(jsonPath("$.error.details[1].reason", not(blankOrNullString())));
-        expectError(result, 400, "VALIDATION_FAILED", "validation-failed");
-    }
-
-    @Test
-    void rejectsMalformedCountryCode() throws Exception {
-        submit(BODY.replace("kr", "KOR"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.error.details[0].field").value("countryCode"));
-    }
-
-    @Test
-    void rejectsUnknownIsoCountryCodeBeforeCheckingConflicts() throws Exception {
-        when(profiles.countActiveNickname("산책")).thenReturn(1L);
-
-        var result = submit(BODY.replace("kr", "ZZ"))
-                .andExpect(jsonPath("$.error.details[0].field").value("countryCode"))
-                .andExpect(jsonPath("$.error.details[0].reason").value("국가 코드를 확인해주세요."));
-        expectError(result, 400, "VALIDATION_FAILED", "invalid-country-code");
-    }
-
-    @Test
-    void rejectsMalformedJson() throws Exception {
-        var result = submit("{").andExpect(jsonPath("$.error.details").doesNotExist());
-        expectError(result, 400, "INVALID_REQUEST", "invalid-request");
-    }
-
-    @Test
-    void rejectsMalformedUserUuid() throws Exception {
-        mvc.perform(post(PATH, "invalid-uuid")
-                        .header("X-Internal-Token", INTERNAL_TOKEN_SECRET)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(BODY))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"))
-                .andExpect(jsonPath("$.error.details").doesNotExist());
-    }
-
-    @Test
-    void reportsExistingProfileWhenConcurrentInsertViolatesNicknameKey() throws Exception {
-        var failedWrite = new SimpleTransactionStatus();
-        var freshRead = new SimpleTransactionStatus();
-        when(transactionManager.getTransaction(any())).thenReturn(failedWrite, freshRead);
-        when(profiles.existsByUserUuid(USER_UUID.toString())).thenReturn(false, true);
-        rejectInsertWithDuplicateNickname();
-
-        expectError(submit(BODY), 409, "PROFILE_ALREADY_EXISTS", "profile-already-exists");
-
-        var ordered = inOrder(transactionManager, profiles);
-        ordered.verify(transactionManager).rollback(failedWrite);
-        ordered.verify(transactionManager).getTransaction(
-                argThat(definition ->
-                        definition.getPropagationBehavior() == TransactionDefinition.PROPAGATION_REQUIRES_NEW));
-        ordered.verify(profiles).existsByUserUuid(USER_UUID.toString());
-        ordered.verify(transactionManager).commit(freshRead);
-    }
-
-    @Test
-    void reportsNicknameTakenWhenConcurrentInsertBelongsToAnotherProfile() throws Exception {
-        rejectInsertWithDuplicateNickname();
-
-        expectError(submit(BODY), 409, "NICKNAME_TAKEN", "nickname-taken");
-    }
-
-    @Test
-    void reportsExistingProfileWhenInsertViolatesUuidKey() throws Exception {
-        var duplicate = new SQLException(
-                "Duplicate entry '" + USER_UUID + "' for key 'userProfiles.UK_userProfiles_userUuid'", "23000", 1062);
-        when(profiles.saveAndFlush(any(UserProfile.class)))
-                .thenThrow(new DataIntegrityViolationException("test duplicate UUID", duplicate));
-
-        submit(BODY)
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("PROFILE_ALREADY_EXISTS"));
-    }
-
-    @Test
-    void reportsUnexpectedStorageFailure() throws Exception {
-        when(profiles.saveAndFlush(any(UserProfile.class)))
-                .thenThrow(new DataIntegrityViolationException("test storage error"));
-
-        expectError(submit(BODY), 500, "INTERNAL_ERROR", "internal-error");
-    }
-
-    @Test
-    void exposesInterfaceDocumentationInOpenApi() throws Exception {
-        String operation = "$.paths['/internal/profiles/{userUuid}'].post";
-
-        applicationMvc.perform(get("/v3/api-docs"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath(operation + ".summary").value("일반 회원 프로필 생성"))
-                .andExpect(jsonPath(operation + ".requestBody.required").value(true))
-                .andExpect(jsonPath(operation + ".responses['201'].content['application/json']").exists())
-                .andExpect(jsonPath(operation + ".responses['400'].description")
-                        .value("VALIDATION_FAILED 또는 INVALID_REQUEST"))
-                .andExpect(jsonPath(operation + ".responses['409'].description")
-                        .value("PROFILE_ALREADY_EXISTS 또는 NICKNAME_TAKEN"))
-                .andExpect(jsonPath(operation + ".responses['500']").exists());
-    }
-
-    private ResultActions submit(String body) throws Exception {
-        return mvc.perform(post(PATH, USER_UUID)
-                .header("X-Internal-Token", INTERNAL_TOKEN_SECRET)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(body));
     }
 
     @Test
@@ -425,7 +293,8 @@ class UserProfileApiTest {
                 .andExpect(jsonPath("$.data.userUuid").value(USER_UUID.toString()))
                 .andExpect(jsonPath("$.data.name").value("김민수"))
                 .andExpect(jsonPath("$.data.nickname").value("새벽"))
-                .andExpect(jsonPath("$.data.countryCode").value("KR"));
+                .andExpect(jsonPath("$.data.countryCode").value("KR"))
+                .andDo(document("profiles/updated"));
 
         var saved = ArgumentCaptor.forClass(OutboxEvent.class);
         verify(outboxEvents).save(saved.capture());
@@ -460,9 +329,8 @@ class UserProfileApiTest {
         givenMyProfile();
         when(profiles.countActiveNicknameOfOthers("새벽", USER_UUID.toString())).thenReturn(1L);
 
-        updateMyProfile("USER", "{\"name\":\"김민수\",\"nickname\":\"새벽\",\"countryCode\":\"KR\"}")
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("NICKNAME_TAKEN"));
+        expectError(updateMyProfile("USER", "{\"name\":\"김민수\",\"nickname\":\"새벽\",\"countryCode\":\"KR\"}"),
+                409, "NICKNAME_TAKEN", "nickname-taken");
 
         verify(profiles, never()).saveAndFlush(any());
         verify(outboxEvents, never()).save(any(OutboxEvent.class));
@@ -499,9 +367,75 @@ class UserProfileApiTest {
 
     @Test
     void reportsMissingProfileOnUpdate() throws Exception {
-        updateMyProfile("USER", "{\"name\":\"김민수\",\"nickname\":\"새벽\"}")
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error.code").value("PROFILE_NOT_FOUND"));
+        expectError(updateMyProfile("USER", "{\"name\":\"김민수\",\"nickname\":\"새벽\"}"),
+                404, "PROFILE_NOT_FOUND", "profile-not-found");
+    }
+
+    @Test
+    void rejectsMissingFieldsOnUpdate() throws Exception {
+        var result = updateMyProfile("USER", "{}")
+                .andExpect(jsonPath("$.error.details[*].field", containsInAnyOrder("name", "nickname")))
+                .andExpect(jsonPath("$.error.details[0].reason", not(blankOrNullString())))
+                .andExpect(jsonPath("$.error.details[1].reason", not(blankOrNullString())));
+        expectError(result, 400, "VALIDATION_FAILED", "validation-failed");
+        verifyNoInteractions(profiles);
+    }
+
+    @Test
+    void rejectsMalformedCountryCodeOnUpdate() throws Exception {
+        updateMyProfile("USER", "{\"name\":\"Jean\",\"nickname\":\"산책\",\"countryCode\":\"KOR\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.details[0].field").value("countryCode"));
+    }
+
+    @Test
+    void rejectsUnknownIsoCountryCodeBeforeCheckingConflicts() throws Exception {
+        when(profiles.countActiveNicknameOfOthers("산책", USER_UUID.toString())).thenReturn(1L);
+
+        var result = updateMyProfile("USER", "{\"name\":\"Jean\",\"nickname\":\"산책\",\"countryCode\":\"ZZ\"}")
+                .andExpect(jsonPath("$.error.details[0].field").value("countryCode"))
+                .andExpect(jsonPath("$.error.details[0].reason").value("국가 코드를 확인해주세요."));
+        expectError(result, 400, "VALIDATION_FAILED", "invalid-country-code");
+        verifyNoInteractions(profiles);
+    }
+
+    @Test
+    void rejectsMalformedJsonOnUpdate() throws Exception {
+        var result = updateMyProfile("USER", "{").andExpect(jsonPath("$.error.details").doesNotExist());
+        expectError(result, 400, "INVALID_REQUEST", "invalid-request");
+    }
+
+    @Test
+    void reportsUnexpectedStorageFailureOnUpdate() throws Exception {
+        givenMyProfile();
+        when(profiles.saveAndFlush(any(UserProfile.class)))
+                .thenThrow(new DataIntegrityViolationException("test storage error"));
+
+        expectError(updateMyProfile("USER", "{\"name\":\"김민수\",\"nickname\":\"새벽\"}"),
+                500, "INTERNAL_ERROR", "internal-error");
+    }
+
+    @Test
+    void rejectsMalformedUserUuidOnAnonymize() throws Exception {
+        mvc.perform(delete(PATH, "invalid-uuid").header("X-Internal-Token", INTERNAL_TOKEN_SECRET))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.error.details").doesNotExist());
+    }
+
+    @Test
+    void doesNotExposeRemovedInternalProfileCreation() throws Exception {
+        applicationMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/internal/profiles/{userUuid}'].post").doesNotExist())
+                .andExpect(jsonPath("$.paths['/internal/profiles/{userUuid}'].delete").exists());
+        mvc.perform(post(PATH, USER_UUID)
+                        .header("X-Internal-Token", INTERNAL_TOKEN_SECRET)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"김민수\",\"nickname\":\"새벽\"}"))
+                .andExpect(status().is4xxClientError());
+        verifyNoInteractions(profiles);
     }
 
     @Test
@@ -543,6 +477,19 @@ class UserProfileApiTest {
         var payload = JsonMapper.builder().build().readTree(saved.getValue().getPayload());
         assertThat(payload.path("nickname").stringValue()).isEqualTo("탈퇴한 회원");
         assertThat(payload.size()).isEqualTo(5);
+        verify(favorites, times(2)).deleteAllOfUser(USER_UUID.toString());
+    }
+
+    @Test
+    void deletesFavoritesEvenWhenProfileDoesNotExist() throws Exception {
+        when(profiles.lockActiveProfile(USER_UUID.toString())).thenReturn(Optional.empty());
+
+        mvc.perform(delete(PATH, USER_UUID).header("X-Internal-Token", INTERNAL_TOKEN_SECRET))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("PROFILE_NOT_FOUND"));
+
+        verify(favorites).deleteAllOfUser(USER_UUID.toString());
+        verify(outboxEvents, never()).save(any());
     }
 
     private void givenMyProfile() {

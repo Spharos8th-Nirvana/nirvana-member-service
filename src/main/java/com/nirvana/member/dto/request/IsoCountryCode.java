@@ -30,7 +30,7 @@ public @interface IsoCountryCode {
 
         @Override
         public boolean isValid(String value, ConstraintValidatorContext context) {
-            // ProfileRequest's @Pattern reports malformed inputs as VALIDATION_FAILED.
+            // The request's @Pattern reports malformed inputs as VALIDATION_FAILED.
             return value == null || !FORMAT_PATTERN.matcher(value).matches()
                     || COUNTRY_CODES.contains(value.toUpperCase(Locale.ROOT));
         }
