@@ -13,7 +13,11 @@ public enum ErrorCode {
     PROFILE_NOT_FOUND(HttpStatus.NOT_FOUND, "프로필을 찾을 수 없습니다."),
     STAFF_NOT_FOUND(HttpStatus.NOT_FOUND, "사찰 직원을 찾을 수 없습니다."),
     ROLE_PERMISSION_NOT_FOUND(HttpStatus.NOT_FOUND, "역할 권한 설정을 찾을 수 없습니다."),
-    MEMBERSHIP_NOT_FOUND(HttpStatus.NOT_FOUND, "사찰 소속 정보를 찾을 수 없습니다.");
+    MEMBERSHIP_NOT_FOUND(HttpStatus.NOT_FOUND, "사찰 소속 정보를 찾을 수 없습니다."),
+    STAFF_ALREADY_ASSIGNED(HttpStatus.CONFLICT, "이미 다른 사찰에 소속된 운영자입니다."),
+    EMAIL_ALREADY_USED(HttpStatus.CONFLICT, "이미 사용 중인 이메일입니다."),
+    IDEMPOTENCY_CONFLICT(HttpStatus.CONFLICT, "같은 멱등 키로 다른 요청이 들어왔습니다."),
+    SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "일시적으로 처리할 수 없습니다. 잠시 후 다시 시도해주세요.");
 
     private final HttpStatus status;
     private final String message;

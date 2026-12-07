@@ -61,6 +61,14 @@ public class TempleMember {
         return createdAt;
     }
 
+    /** OWNER가 아닌 직원의 역할을 바꾼다 (MEM-13). OWNER 지정·변경은 이번 범위가 아니다. */
+    public void changeRole(TempleRole newRole) {
+        if (role == TempleRole.OWNER || newRole == TempleRole.OWNER) {
+            throw new IllegalArgumentException("OWNER 역할은 바꿀 수 없습니다.");
+        }
+        this.role = newRole;
+    }
+
     public boolean belongsTo(UUID templeUuid) {
         return this.templeUuid.equals(templeUuid.toString());
     }

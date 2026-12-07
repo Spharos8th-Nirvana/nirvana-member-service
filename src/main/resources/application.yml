@@ -15,6 +15,9 @@ member:
   temple-events:
     topic: ${TEMPLE_EVENT_TOPIC:nirvana.temple.temple}
     group-id: ${MEMBER_TEMPLE_EVENT_GROUP_ID:member-temple-membership}
+  # 직원 계정을 만들고 지우는 Auth 내부 API 주소. 비우면 Eureka에서 auth-service를 찾는다
+  auth:
+    base-url: ${MEMBER_AUTH_BASE_URL:}
   # outboxEvents 발행기. 끄면 이벤트가 PENDING으로 쌓이기만 한다.
   outbox:
     publishing-enabled: ${MEMBER_OUTBOX_PUBLISHING_ENABLED:true}
