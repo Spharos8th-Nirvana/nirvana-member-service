@@ -94,13 +94,20 @@ Member는 Temple의 `TempleUpserted` 이벤트를 받아 사찰 OWNER 소속(`te
 - OWNER가 이미 다른 사찰 소속이거나 다른 역할이면, 또는 사찰에 다른 OWNER가 있으면 소속을 바꾸지 않고 ERROR 로그를 남깁니다. 역할별 권한은 그대로 준비합니다. OWNER 변경은 이번 범위가 아닙니다.
 - 저장에 실패하면 전체를 롤백하고 해당 레코드를 다시 처리합니다. 잘못된 이벤트 형식은 토픽·파티션·오프셋을 로그에 남기고 건너뜁니다.
 
-## 사찰 직원 조회 API
+## 사찰 직원 관리 API
 
-사찰 OWNER가 본인 사찰 직원을 조회합니다(MEM-07·08). 운영자(`OPERATOR`) 계정이면서 그 사찰의 현재 OWNER여야 하며, 아니면 `403 FORBIDDEN`입니다. OWNER 본인은 직원 관리 대상이 아니므로 목록과 상세에서 뺍니다.
+사찰 OWNER가 본인 사찰 직원을 추가·조회·역할 변경·소속 해제합니다(MEM-07~18). 운영자(`OPERATOR`) 계정이면서 그 사찰의 현재 OWNER여야 하며, 아니면 `403 FORBIDDEN`입니다. OWNER 본인은 직원 관리 대상이 아니므로 목록·상세·역할 변경·소속 해제에서 뺍니다.
 
 - `GET /api/v1/temple-staff/{templeUuid}?page=0&size=20`: 최근 소속순 목록입니다. `page`는 0 이상(기본 0), `size`는 1~100(기본 20)이며 벗어나면 `400 VALIDATION_FAILED`입니다. 응답 `data`는 `items[{operatorUuid, templeUuid, role, createdAt}]`, `page`, `size`, `totalElements`입니다.
 - `GET /api/v1/temple-staff/{templeUuid}/{operatorUuid}`: 직원 한 명의 `operatorUuid`, `templeUuid`, `role`, `createdAt`입니다. 그 사찰 직원이 아니면(다른 사찰 소속, OWNER 본인 포함) `404 STAFF_NOT_FOUND`입니다.
+- `POST /api/v1/temple-staff/{templeUuid}`: 본문 `email`, `password`(초기 비밀번호), 선택 헤더 `Idempotency-Key`(100자 이하). Auth `POST /internal/operators/staff`로 운영자 계정을 만든 뒤 `TRAINEE` 소속을 등록하고 `201`과 `operatorUuid`, `templeUuid`, `role`을 돌려줍니다.
+  - 같은 `Idempotency-Key`로 다시 보내면 처음 만든 직원을 그대로 돌려줍니다. Auth에는 사찰 UUID와 묶은 SHA-256 해시를 키로 보냅니다. 키를 안 보내면 재시도 중복 방지가 없습니다.
+  - Auth 응답 `400 VALIDATION_FAILED`(비밀번호 정책, 필드 오류 `details` 포함), `409 EMAIL_ALREADY_USED`, `409 IDEMPOTENCY_CONFLICT`(같은 키에 다른 이메일)는 같은 코드로 전달하고, 그 밖의 Auth 실패는 `503 SERVICE_UNAVAILABLE`입니다.
+  - 계정이 이미 다른 사찰에 소속돼 있으면 `409 STAFF_ALREADY_ASSIGNED`입니다(MEM-12). 소속 저장이 그 밖의 이유로 실패하면 방금 만든 Auth 계정을 지웁니다(MEM-17).
+- `PATCH /api/v1/temple-staff/{templeUuid}/{operatorUuid}/role`: 본문 `{"role": "MANAGER"}`. `MANAGER`, `STAFF`, `TRAINEE`만 받고 `OWNER`·그 밖의 값은 `400 VALIDATION_FAILED`입니다. 응답은 `operatorUuid`, `templeUuid`, `role`입니다.
+- `DELETE /api/v1/temple-staff/{templeUuid}/{operatorUuid}`: `204`. Auth `DELETE /internal/operators/staff/{operatorUuid}`로 계정을 지워 모든 세션을 끊은 뒤 소속을 지웁니다. Auth가 `404 OPERATOR_NOT_FOUND`면 이미 지운 것으로 보고 이어서 처리하고, 그 밖의 Auth 실패면 소속을 그대로 두고 `503 SERVICE_UNAVAILABLE`입니다. 다른 서비스 업무 기록의 운영자 UUID는 유지됩니다(MEM-18).
 - `createdAt`은 `templeMembers.createdAt`(UTC)입니다.
+- Auth 주소는 `MEMBER_AUTH_BASE_URL`로 지정하고, 비우면 Eureka에서 `auth-service`를 찾습니다. Auth 호출에는 Auth의 `INTERNAL_TOKEN_SECRET`과 같은 값을 `X-Internal-Token`으로 보냅니다.
 
 ## 역할별 권한 조회·수정 API
 
