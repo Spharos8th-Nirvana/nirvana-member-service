@@ -31,7 +31,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
 
 @SpringBootTest(properties = {
-    "INTERNAL_TOKEN_SECRET=test-internal-token-secret-0123456789",
+    "INTERNAL_TOKEN_SECRET=" + OperatorAuthorizationApiTest.INTERNAL_TOKEN_SECRET,
     "spring.kafka.listener.auto-startup=false",
     "member.outbox.publishing-enabled=false",
     "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
@@ -40,6 +40,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 })
 @AutoConfigureMockMvc
 class OperatorAuthorizationApiTest {
+    static final String INTERNAL_TOKEN_SECRET = "test-internal-token-secret-0123456789";
     private static final String CHECK_PATH = "/internal/operator-authorizations/check";
     private static final String MEMBERSHIP_PATH = "/internal/operators/{operatorUuid}/membership";
     private static final UUID OPERATOR = UUID.fromString("5f0c7d2e-8a51-4c3e-9d0b-2a6f1e4b7c90");
@@ -70,7 +71,7 @@ class OperatorAuthorizationApiTest {
     private PlatformTransactionManager transactionManager;
 
     @Test
-    void allowsGrantedActionWithoutAnyToken() throws Exception {
+    void allowsGrantedActionWithInternalToken() throws Exception {
         givenMember(TempleRole.STAFF);
         when(permissions.findByTempleUuidAndRole(TEMPLE.toString(), TempleRole.STAFF))
                 .thenReturn(Optional.of(new TempleRolePermission(TEMPLE, TempleRole.STAFF,
@@ -113,7 +114,9 @@ class OperatorAuthorizationApiTest {
         check("deleteEverything")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
-        mvc.perform(post(CHECK_PATH).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post(CHECK_PATH)
+                        .header("X-Internal-Token", INTERNAL_TOKEN_SECRET)
+                        .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"operatorUuid\":\"%s\",\"action\":\"programRead\"}".formatted(OPERATOR)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
@@ -122,10 +125,10 @@ class OperatorAuthorizationApiTest {
     }
 
     @Test
-    void returnsMembershipWithoutAnyToken() throws Exception {
+    void returnsMembershipWithInternalToken() throws Exception {
         givenMember(TempleRole.OWNER);
 
-        mvc.perform(get(MEMBERSHIP_PATH, OPERATOR))
+        mvc.perform(get(MEMBERSHIP_PATH, OPERATOR).header("X-Internal-Token", INTERNAL_TOKEN_SECRET))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.operatorUuid").value(OPERATOR.toString()))
                 .andExpect(jsonPath("$.data.templeUuid").value(TEMPLE.toString()))
@@ -134,12 +137,20 @@ class OperatorAuthorizationApiTest {
 
     @Test
     void reportsMissingMembershipAndMalformedUuid() throws Exception {
-        mvc.perform(get(MEMBERSHIP_PATH, OPERATOR))
+        mvc.perform(get(MEMBERSHIP_PATH, OPERATOR).header("X-Internal-Token", INTERNAL_TOKEN_SECRET))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("MEMBERSHIP_NOT_FOUND"));
-        mvc.perform(get(MEMBERSHIP_PATH, "not-a-uuid"))
+        mvc.perform(get(MEMBERSHIP_PATH, "not-a-uuid").header("X-Internal-Token", INTERNAL_TOKEN_SECRET))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    void rejectsInternalRequestsWithoutToken() throws Exception {
+        mvc.perform(get(MEMBERSHIP_PATH, OPERATOR))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INTERNAL_TOKEN"));
+        verifyNoInteractions(members);
     }
 
     @Test
@@ -158,7 +169,7 @@ class OperatorAuthorizationApiTest {
     }
 
     private ResultActions check(String action) throws Exception {
-        return mvc.perform(post(CHECK_PATH)
+        return mvc.perform(post(CHECK_PATH).header("X-Internal-Token", INTERNAL_TOKEN_SECRET)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"operatorUuid\":\"%s\",\"templeUuid\":\"%s\",\"action\":\"%s\"}"
                         .formatted(OPERATOR, TEMPLE, action)));
