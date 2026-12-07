@@ -1,6 +1,6 @@
 package com.nirvana.member.controller;
 
-import com.nirvana.member.auth.CurrentAccount;
+import com.nirvana.internalauth.CurrentAccount;
 import com.nirvana.member.dto.request.FavoriteStatusRequest;
 import com.nirvana.member.dto.response.ApiResponse;
 import com.nirvana.member.dto.response.FavoriteStatusResponse;

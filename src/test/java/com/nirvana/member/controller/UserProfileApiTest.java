@@ -234,6 +234,7 @@ class UserProfileApiTest {
     @Test
     void rejectsMalformedUserUuid() throws Exception {
         mvc.perform(post(PATH, "invalid-uuid")
+                        .header("X-Internal-Token", INTERNAL_TOKEN_SECRET)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(BODY))
                 .andExpect(status().isBadRequest())
@@ -305,6 +306,7 @@ class UserProfileApiTest {
 
     private ResultActions submit(String body) throws Exception {
         return mvc.perform(post(PATH, USER_UUID)
+                .header("X-Internal-Token", INTERNAL_TOKEN_SECRET)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body));
     }
@@ -527,8 +529,10 @@ class UserProfileApiTest {
         var profile = new UserProfile(USER_UUID, "테스트 회원", "산책", "KR");
         when(profiles.lockActiveProfile(USER_UUID.toString())).thenReturn(Optional.of(profile), Optional.empty());
 
-        mvc.perform(delete(PATH, USER_UUID)).andExpect(status().isNoContent());
-        mvc.perform(delete(PATH, USER_UUID)).andExpect(status().isNotFound())
+        mvc.perform(delete(PATH, USER_UUID).header("X-Internal-Token", INTERNAL_TOKEN_SECRET))
+                .andExpect(status().isNoContent());
+        mvc.perform(delete(PATH, USER_UUID).header("X-Internal-Token", INTERNAL_TOKEN_SECRET))
+                .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("PROFILE_NOT_FOUND"));
 
         assertThat(profile.getName()).isEqualTo("탈퇴한 회원");

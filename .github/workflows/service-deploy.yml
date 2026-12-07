@@ -55,9 +55,68 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          secrets: |
+            packages_user=${{ vars.NIRVANA_PACKAGES_USER }}
+            packages_token=${{ secrets.NIRVANA_PACKAGES_TOKEN }}
+          load: ${{ github.event_name == 'pull_request' }}
           push: ${{ env.DEPLOY == 'true' }}
           tags: ${{ env.IMAGE }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+
+
+      - name: Verify Member container
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+
+          # Use an isolated DB and a test-only secret for the startup check.
+          network="member-check-$GITHUB_RUN_ID"
+          db="member-check-db-$GITHUB_RUN_ID"
+          member="member-check-app-$GITHUB_RUN_ID"
+          secret="member-pr-smoke-test-secret-0123456789"
+          endpoint="/internal/operators/00000000-0000-0000-0000-000000000001/membership"
+
+          cleanup() {
+            docker rm -f "$member" "$db" >/dev/null 2>&1 || true
+            docker network rm "$network" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker network create "$network"
+          docker run -d --name "$db" --network "$network" \
+            -e MYSQL_DATABASE=nirvana_member -e MYSQL_USER=member \
+            -e MYSQL_PASSWORD=member-test-db -e MYSQL_ROOT_PASSWORD=member-test-root mysql:8.4
+
+          for attempt in $(seq 1 45); do
+            if docker exec "$db" mysql -h 127.0.0.1 -u member -pmember-test-db nirvana_member -e 'SELECT 1' >/dev/null 2>&1; then
+              break
+            fi
+            if [ "$attempt" = 45 ]; then docker logs "$db"; exit 1; fi
+            sleep 2
+          done
+
+          docker run -d --name "$member" --network "$network" -p 127.0.0.1::8082 \
+            -e DB_HOST="$db" -e DB_PORT=3306 -e DB_USERNAME=member -e DB_PASSWORD=member-test-db \
+            -e SPRING_JPA_HIBERNATE_DDL_AUTO=create \
+            -e SPRING_KAFKA_LISTENER_AUTO_STARTUP=false -e MEMBER_OUTBOX_PUBLISHING_ENABLED=false \
+            -e INTERNAL_TOKEN_SECRET="$secret" "$IMAGE"
+          base_url="http://$(docker port "$member" 8082/tcp)"
+          for attempt in $(seq 1 45); do
+            if curl -fsS "$base_url/actuator/health" >/dev/null 2>&1; then
+              break
+            fi
+            if [ "$attempt" = 45 ]; then docker logs "$member"; exit 1; fi
+            sleep 2
+          done
+
+          response="$(mktemp)"
+          status="$(curl -sS -o "$response" -w '%{http_code}' "$base_url$endpoint")"
+          test "$status" = 401
+          jq -e '.error.code == "INVALID_INTERNAL_TOKEN"' "$response"
+          status="$(curl -sS -o "$response" -w '%{http_code}' -H "X-Internal-Token: $secret" "$base_url$endpoint")"
+          test "$status" = 404
+          jq -e '.error.code == "MEMBERSHIP_NOT_FOUND"' "$response"
+          echo "Member started and verified internal authentication."
 
       - name: Deploy to AWS server
         if: env.DEPLOY == 'true'
