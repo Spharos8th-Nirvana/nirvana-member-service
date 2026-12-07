@@ -64,9 +64,7 @@ Config Repo 연결 시 서비스 설정 파일 이름: `member-service.yml` (파
 
 Gateway를 거치는 회원·운영자 API는 공통 내부 인증 필터로 요청자 신원을 확인합니다. Gateway와 같은 `INTERNAL_TOKEN_SECRET`을 설정해야 하며 32자 미만이거나 비어 있으면 기동하지 않습니다. 신원 헤더가 없으면 로그인 필요 API에서 `401 AUTHENTICATION_REQUIRED`, 시크릿이 다르거나 신원 헤더가 잘못되면 `401 INVALID_INTERNAL_TOKEN`, 계정 유형에 권한이 없으면 `403 FORBIDDEN`입니다.
 
-## 일반 회원 프로필 생성 API
-
-내부 HTTP API `POST /internal/profiles/{userUuid}`는 내부망에서 Auth가 호출합니다. 본문에는 `name`, `nickname`, 선택 항목 `countryCode`를 JSON으로 보냅니다. 생성에 성공하면 같은 UUID의 프로필과 함께 `201 Created`를 반환합니다.
+## DB 접속
 
 MySQL 접속은 `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`로 설정합니다. 기본 주소는 `127.0.0.1:13306`입니다.
 
@@ -74,7 +72,7 @@ DB 접속 시간대는 UTC로 고정합니다(팀 컨벤션 04·08). 접속 속�
 
 ## 가입 프로필 생성 이벤트
 
-Member는 Auth의 `ProfileCreationRequested` 이벤트를 받아 이름, 선택 국가 코드, 자동 생성한 기본 닉네임을 저장합니다. 동일 사용자 UUID의 프로필이 이미 있으면 기존 프로필을 유지합니다.
+Member는 Auth의 `ProfileCreationRequested` 이벤트를 받아 이름, 선택 국가 코드, 자동 생성한 기본 닉네임을 저장합니다. 일반 회원 프로필은 이 이벤트로만 만들어지며, 예전 내부 생성 API(`POST /internal/profiles/{userUuid}`)는 삭제했습니다. 동일 사용자 UUID의 프로필이 이미 있으면 기존 프로필을 유지합니다.
 
 - Kafka 접속은 `KAFKA_BOOTSTRAP_SERVERS`로 지정합니다. 기본값은 `localhost:9092`입니다.
 - 토픽은 Auth와 같은 `AUTH_USER_TOPIC`을 사용합니다. 기본값은 `nirvana.auth.user`입니다.
@@ -85,9 +83,51 @@ Member는 Auth의 `ProfileCreationRequested` 이벤트를 받아 이름, 선택 
 - `OutboxRelay`가 대기 중인 이벤트를 사용자 UUID 키로 발행합니다. 본문에는 outbox 행과 같은 `eventId`(Auth 멱등 키), `eventType`, `userUuid`, 원래 요청의 `requestEventId`가 들어갑니다. 완료 토픽은 `MEMBER_PROFILE_COMPLETED_TOPIC`으로 설정하며 기본값은 `nirvana.member.profile-created`입니다.
 - 발행에 실패하면 2^n초(최대 300초) 간격으로 다시 시도하며 WARN 로그를 남깁니다. 10번째 실패에서 `FAILED`로 바꾸고 ERROR 로그를 남깁니다. Spring Kafka 기본 전송 실패 로그(`LoggingProducerListener`)는 쓰지 않습니다. 발행 주기는 `MEMBER_OUTBOX_PUBLISH_INTERVAL_MS`(기본 1000), 발행기 사용 여부는 `MEMBER_OUTBOX_PUBLISHING_ENABLED`(기본 true)입니다.
 
+## 사찰 등록 이벤트
+
+Member는 Temple의 `TempleUpserted` 이벤트를 받아 사찰 OWNER 소속(`templeMembers`)과 MANAGER·STAFF·TRAINEE 역할별 기본 권한(`templeRolePermissions`)을 만듭니다(MEM-23·24·34~36). 본문에서 `eventType`, `eventId`, `templeUuid`, `ownerOperatorUuid`만 읽고 나머지 필드는 무시합니다. 같은 토픽의 다른 이벤트 종류도 무시합니다.
+
+- 토픽은 `TEMPLE_EVENT_TOPIC`(기본값 `nirvana.temple.temple`), 컨슈머 그룹은 `MEMBER_TEMPLE_EVENT_GROUP_ID`(기본값 `member-temple-membership`)로 설정합니다. 토픽 기본값은 임시값이며 Kafka 이벤트 정리 논의 후 확정합니다.
+- 처리 기록(`processedEvents`), OWNER 소속, 역할별 권한을 한 트랜잭션에서 저장합니다. 같은 `eventId`는 무시합니다.
+- 같은 사찰 이벤트가 다시 오면 이미 있는 행은 바꾸지 않고 빠진 행만 만듭니다. OWNER가 바꾼 권한 값은 그대로 둡니다.
+- 기본 권한은 명세 'Member 기본 권한' 시트 값입니다. TRAINEE는 조회 권한만 받습니다.
+- OWNER가 이미 다른 사찰 소속이거나 다른 역할이면, 또는 사찰에 다른 OWNER가 있으면 소속을 바꾸지 않고 ERROR 로그를 남깁니다. 역할별 권한은 그대로 준비합니다. OWNER 변경은 이번 범위가 아닙니다.
+- 저장에 실패하면 전체를 롤백하고 해당 레코드를 다시 처리합니다. 잘못된 이벤트 형식은 토픽·파티션·오프셋을 로그에 남기고 건너뜁니다.
+
+## 사찰 직원 조회 API
+
+사찰 OWNER가 본인 사찰 직원을 조회합니다(MEM-07·08). 운영자(`OPERATOR`) 계정이면서 그 사찰의 현재 OWNER여야 하며, 아니면 `403 FORBIDDEN`입니다. OWNER 본인은 직원 관리 대상이 아니므로 목록과 상세에서 뺍니다.
+
+- `GET /api/v1/temple-staff/{templeUuid}?page=0&size=20`: 최근 소속순 목록입니다. `page`는 0 이상(기본 0), `size`는 1~100(기본 20)이며 벗어나면 `400 VALIDATION_FAILED`입니다. 응답 `data`는 `items[{operatorUuid, templeUuid, role, createdAt}]`, `page`, `size`, `totalElements`입니다.
+- `GET /api/v1/temple-staff/{templeUuid}/{operatorUuid}`: 직원 한 명의 `operatorUuid`, `templeUuid`, `role`, `createdAt`입니다. 그 사찰 직원이 아니면(다른 사찰 소속, OWNER 본인 포함) `404 STAFF_NOT_FOUND`입니다.
+- `createdAt`은 `templeMembers.createdAt`(UTC)입니다.
+
+## 역할별 권한 조회·수정 API
+
+사찰 OWNER가 본인 사찰의 역할별 기능 권한을 조회하고 바꿉니다(MEM-25~27). 직원 조회와 같이 그 사찰의 현재 OWNER만 호출할 수 있습니다.
+
+- `GET /api/v1/temple-staff/{templeUuid}/role-permissions`: `items[{role, permissions}]`를 MANAGER·STAFF·TRAINEE 순서로 돌려줍니다. `permissions`는 권한 컬럼 19개(`templeRead` … `noticeManage`)의 허용 여부입니다. 권한 행이 없는 역할(사찰 등록 이벤트 처리 전 등)은 목록에서 빠집니다.
+- `PATCH /api/v1/temple-staff/{templeUuid}/role-permissions/{role}`: `role`은 `MANAGER` 또는 `STAFF`입니다. 본문 `{"permissions": {"programUpdate": true}}`처럼 보낸 항목만 바꾸고, 응답은 바뀐 뒤의 `role`과 `permissions` 전체입니다.
+  - `400 VALIDATION_FAILED`: `TRAINEE`(조회 전용 고정)·`OWNER`·그 밖의 역할, 빈 `permissions`, 정의되지 않은 권한 이름, OWNER 전용 작업 이름(`staffCreate` 등), 값이 `null`
+  - `404 ROLE_PERMISSION_NOT_FOUND`: 그 역할의 권한 행이 없음. 기본 권한을 임의로 만들지 않습니다(MEM-32).
+- 수정할 때 행을 잠가 동시에 다른 항목을 바꿔도 한쪽 변경이 덮어쓰이지 않습니다.
+- 권한 확인 API는 요청마다 DB 값을 읽으므로 바뀐 권한은 다음 요청부터 적용됩니다(MEM-30).
+
+## 즐겨찾기 API
+
+일반 회원(`USER`)이 사찰·프로그램을 즐겨찾기합니다(MEM-40~45). `targetType`은 `TEMPLE` 또는 `PROGRAM`입니다.
+
+- `POST /api/v1/favorites`: 본문 `targetType`, `targetUuid`. 새로 추가하면 `201`, 이미 있으면 `200`이며 응답은 `targetType`, `targetUuid`, `createdAt`입니다. 같은 대상을 동시에 추가해도 고유 제약으로 한 행만 남습니다.
+- `DELETE /api/v1/favorites/{targetType}/{targetUuid}`: `204`. 이미 없어도 `204`입니다.
+- `GET /api/v1/favorites?targetType=TEMPLE&page=0&size=20`: 탭별 최근 추가순 목록입니다. `targetType`은 필수이고 `page`는 0 이상(기본 0), `size`는 1~100(기본 20)입니다. 응답 `data`는 `items[{targetType, targetUuid, createdAt}]`, `page`, `size`, `totalElements`입니다.
+- `GET /api/v1/favorites/status?targetType=&targetUuids=`: 상세·목록 화면 하트 표시용 즐겨찾기 여부입니다(최대 50개).
+- 대상 사찰·프로그램이 실제로 있는지는 아직 확인하지 않습니다. Member에 카탈로그 데이터가 없어 Kafka 이벤트 정리 뒤 추가합니다.
+- 운영 종료·판매 종료된 대상도 목록에서 지우지 않습니다. 카드 내용과 상태 표시는 화면이 카탈로그 조회와 조합합니다.
+- 탈퇴 익명화(`DELETE /internal/profiles/{userUuid}`) 때 회원의 즐겨찾기를 모두 지웁니다. 프로필이 없어 `404 PROFILE_NOT_FOUND`를 돌려줄 때도 즐겨찾기는 지웁니다.
+
 ## 운영자 권한 확인·소속 조회 내부 API
 
-Temple·Booking 등 다른 서비스가 운영자 요청을 인가할 때 호출합니다. 프로필 생성·탈퇴 익명화를 포함한 `/internal/**` 요청에 호출 서비스가 공통 `INTERNAL_TOKEN_SECRET`을 `X-Internal-Token` 헤더로 전달해야 합니다. Member 포트는 내부망에 제한하고 Gateway는 `/internal/**` 경로를 차단합니다.
+Temple과 Booking 등 다른 서비스가 운영자 요청을 인가할 때 호출합니다. 이 API와 탈퇴 익명화 API를 포함한 모든 /internal/** 호출에는 수신 서비스의 INTERNAL_TOKEN_SECRET과 같은 값을 X-Internal-Token 헤더에 넣습니다. 호출 서비스에 헤더 전달을 먼저 배포한 뒤 Member를 배포합니다. 운영 환경에서는 Member 포트를 내부로 제한하고 Gateway에서 /internal/**를 차단합니다.
 
 `POST /internal/operator-authorizations/check`는 본문 `operatorUuid`, `templeUuid`, `action`으로 현재 소속·역할·권한을 확인합니다. 응답 `data`는 `allowed`, `role`, `reason`이며, 거부도 `200`에 `allowed=false`로 돌려줍니다.
 
@@ -125,7 +165,7 @@ develop·main 대상 PR의 CI는 빌드, 테스트, REST Docs 생성을 실행�
 ### API 문서
 
 - local 프로필에서 Swagger UI는 `http://localhost:8082/swagger-ui/index.html`, OpenAPI JSON은 `http://localhost:8082/v3/api-docs`에서 확인할 수 있습니다.
-- `./gradlew restDocs` 또는 Windows에서 `.\gradlew.bat restDocs`를 실행하면 테스트를 거쳐 `build/docs/member-api.md`를 생성합니다. 문서에는 프로필 등록과 오류별 HTTP 요청·응답 예시가 포함됩니다. `.\gradlew.bat build`에도 같은 검증이 포함됩니다.
+- `./gradlew restDocs` 또는 Windows에서 `.\gradlew.bat restDocs`를 실행하면 테스트를 거쳐 `build/docs/member-api.md`를 생성합니다. 문서에는 내 프로필 수정(`PUT /api/v1/profiles/me`)의 성공·오류별 HTTP 요청·응답 예시가 포함됩니다. `.\gradlew.bat build`에도 같은 검증이 포함됩니다.
 
 ## 개발 규칙
 
