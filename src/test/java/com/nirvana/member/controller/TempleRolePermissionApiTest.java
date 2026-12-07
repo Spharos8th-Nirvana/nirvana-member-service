@@ -202,7 +202,9 @@ class TempleRolePermissionApiTest {
     }
 
     private ResultActions authorizationCheck(String action) throws Exception {
-        return mvc.perform(post("/internal/operator-authorizations/check").contentType(MediaType.APPLICATION_JSON)
+        return mvc.perform(post("/internal/operator-authorizations/check")
+                .header("X-Internal-Token", INTERNAL_TOKEN_SECRET)
+                .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"operatorUuid\":\"%s\",\"templeUuid\":\"%s\",\"action\":\"%s\"}"
                         .formatted(STAFF_MEMBER, TEMPLE, action)));
     }

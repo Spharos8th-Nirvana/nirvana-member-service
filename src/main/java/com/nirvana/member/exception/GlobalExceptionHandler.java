@@ -1,6 +1,6 @@
 package com.nirvana.member.exception;
 
-import com.nirvana.member.auth.InternalAuthException;
+import com.nirvana.internalauth.InternalAuthException;
 import com.nirvana.member.dto.response.ApiResponse;
 import java.util.Objects;
 import org.slf4j.Logger;
