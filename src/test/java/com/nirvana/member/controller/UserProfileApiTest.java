@@ -418,7 +418,7 @@ class UserProfileApiTest {
 
     @Test
     void rejectsMalformedUserUuidOnAnonymize() throws Exception {
-        mvc.perform(delete(PATH, "invalid-uuid"))
+        mvc.perform(delete(PATH, "invalid-uuid").header("X-Internal-Token", INTERNAL_TOKEN_SECRET))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"))
                 .andExpect(jsonPath("$.error.details").doesNotExist());
@@ -430,7 +430,9 @@ class UserProfileApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['/internal/profiles/{userUuid}'].post").doesNotExist())
                 .andExpect(jsonPath("$.paths['/internal/profiles/{userUuid}'].delete").exists());
-        mvc.perform(post(PATH, USER_UUID).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post(PATH, USER_UUID)
+                        .header("X-Internal-Token", INTERNAL_TOKEN_SECRET)
+                        .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"김민수\",\"nickname\":\"새벽\"}"))
                 .andExpect(status().is4xxClientError());
         verifyNoInteractions(profiles);
@@ -461,8 +463,10 @@ class UserProfileApiTest {
         var profile = new UserProfile(USER_UUID, "테스트 회원", "산책", "KR");
         when(profiles.lockActiveProfile(USER_UUID.toString())).thenReturn(Optional.of(profile), Optional.empty());
 
-        mvc.perform(delete(PATH, USER_UUID)).andExpect(status().isNoContent());
-        mvc.perform(delete(PATH, USER_UUID)).andExpect(status().isNotFound())
+        mvc.perform(delete(PATH, USER_UUID).header("X-Internal-Token", INTERNAL_TOKEN_SECRET))
+                .andExpect(status().isNoContent());
+        mvc.perform(delete(PATH, USER_UUID).header("X-Internal-Token", INTERNAL_TOKEN_SECRET))
+                .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("PROFILE_NOT_FOUND"));
 
         assertThat(profile.getName()).isEqualTo("탈퇴한 회원");
@@ -480,7 +484,8 @@ class UserProfileApiTest {
     void deletesFavoritesEvenWhenProfileDoesNotExist() throws Exception {
         when(profiles.lockActiveProfile(USER_UUID.toString())).thenReturn(Optional.empty());
 
-        mvc.perform(delete(PATH, USER_UUID)).andExpect(status().isNotFound())
+        mvc.perform(delete(PATH, USER_UUID).header("X-Internal-Token", INTERNAL_TOKEN_SECRET))
+                .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("PROFILE_NOT_FOUND"));
 
         verify(favorites).deleteAllOfUser(USER_UUID.toString());

@@ -1,9 +1,9 @@
 package com.nirvana.member.controller;
 
-import com.nirvana.member.auth.AccountType;
-import com.nirvana.member.auth.CurrentAccount;
-import com.nirvana.member.auth.LoginAccount;
-import com.nirvana.member.auth.RequireAccountType;
+import com.nirvana.internalauth.AccountType;
+import com.nirvana.internalauth.CurrentAccount;
+import com.nirvana.internalauth.LoginAccount;
+import com.nirvana.internalauth.RequireAccountType;
 import com.nirvana.member.dto.request.StaffPageRequest;
 import com.nirvana.member.dto.response.ApiResponse;
 import com.nirvana.member.dto.response.StaffPageResponse;

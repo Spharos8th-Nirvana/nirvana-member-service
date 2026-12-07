@@ -37,6 +37,12 @@ Config Repo 연결 시 서비스 설정 파일 이름: `member-service.yml` (파
 - 기본 local 프로필은 Config Server 없이 시작하며 Swagger UI를 활성화합니다.
 - 다른 프로필에서는 API 문서와 Swagger UI가 기본으로 비활성화됩니다.
 
+### 공통 내부 인증 패키지 빌드 설정
+
+- 로컬 Gradle 빌드에는 공통 필터 저장소에 접근할 수 있는 GitHub 사용자명과 read:packages 권한의 classic PAT를 NIRVANA_PACKAGES_USER와 NIRVANA_PACKAGES_TOKEN 환경변수로 설정합니다.
+- GitHub Actions에는 같은 이름으로 저장소 변수와 Secret을 설정합니다. Dev·AWS 이미지 빌드는 BuildKit secret으로 Gradle에 전달합니다.
+- Member 컨테이너를 실행할 때는 Gateway와 같은 INTERNAL_TOKEN_SECRET을 전달합니다.
+
 ### Config Server 사용
 
 - `SPRING_PROFILES_ACTIVE=config-server`로 설정합니다.
@@ -121,7 +127,7 @@ Member는 Temple의 `TempleUpserted` 이벤트를 받아 사찰 OWNER 소속(`te
 
 ## 운영자 권한 확인·소속 조회 내부 API
 
-Temple·Booking 등 다른 서비스가 운영자 요청을 인가할 때 호출합니다. 서비스 간 `/internal/**` 호출은 인증 토큰 없이 받으며, 배포 환경에서는 Member 포트를 내부망에만 열고 Gateway에서 `/internal/**`을 막습니다.
+Temple과 Booking 등 다른 서비스가 운영자 요청을 인가할 때 호출합니다. 이 API와 탈퇴 익명화 API를 포함한 모든 /internal/** 호출에는 수신 서비스의 INTERNAL_TOKEN_SECRET과 같은 값을 X-Internal-Token 헤더에 넣습니다. 호출 서비스에 헤더 전달을 먼저 배포한 뒤 Member를 배포합니다. 운영 환경에서는 Member 포트를 내부로 제한하고 Gateway에서 /internal/**를 차단합니다.
 
 `POST /internal/operator-authorizations/check`는 본문 `operatorUuid`, `templeUuid`, `action`으로 현재 소속·역할·권한을 확인합니다. 응답 `data`는 `allowed`, `role`, `reason`이며, 거부도 `200`에 `allowed=false`로 돌려줍니다.
 
