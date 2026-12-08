@@ -23,7 +23,9 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(ProfileException.class)
     ResponseEntity<ApiResponse<Void>> profileError(ProfileException exception) {
-        return respond(exception.errorCode());
+        ErrorCode code = exception.errorCode();
+        return ResponseEntity.status(code.status())
+                .body(ApiResponse.failure(code.code(), code.message(), MDC.get("traceId"), exception.details()));
     }
 
     @ExceptionHandler(InternalAuthException.class)

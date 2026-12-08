@@ -1,14 +1,26 @@
 package com.nirvana.member.controller;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.util.ReflectionTestUtils.setField;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nirvana.member.domain.TempleMember;
 import com.nirvana.member.domain.TempleRole;
+import com.nirvana.member.exception.ErrorCode;
+import com.nirvana.member.exception.ProfileException;
+import com.nirvana.member.service.StaffAccountGateway;
 import com.nirvana.member.repository.FavoriteRepository;
 import com.nirvana.member.repository.OutboxEventRepository;
 import com.nirvana.member.repository.ProcessedEventRepository;
@@ -26,6 +38,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -71,6 +85,12 @@ class TempleStaffApiTest {
 
     @MockitoBean
     private PlatformTransactionManager transactionManager;
+
+    @MockitoBean
+    private StaffAccountGateway staffAccounts;
+
+    private static final UUID NEW_STAFF = UUID.fromString("0b9f4a8e-3c1d-4e7f-a2b6-9d8c7e6f5a41");
+    private static final String CREATE_BODY = "{\"email\":\"staff@temple.kr\",\"password\":\"Temple!2026\"}";
 
     @Test
     void listsRequestedTempleStaffExceptOwnerWithStablePaging() throws Exception {
@@ -148,6 +168,152 @@ class TempleStaffApiTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
         verifyNoInteractions(members);
+    }
+
+    @Test
+    void createsTraineeStaffThroughAuth() throws Exception {
+        givenRequester(TempleRole.OWNER);
+        when(staffAccounts.create(anyString(), eq("staff@temple.kr"), eq("Temple!2026"))).thenReturn(NEW_STAFF);
+        when(members.findByOperatorUuid(NEW_STAFF.toString())).thenReturn(Optional.empty());
+        when(members.saveAndFlush(any(TempleMember.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var keys = new java.util.ArrayList<String>();
+        for (int i = 0; i < 2; i++) {
+            send(post(STAFF_PATH, TEMPLE).header("Idempotency-Key", "retry-1")
+                    .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.data.operatorUuid").value(NEW_STAFF.toString()))
+                    .andExpect(jsonPath("$.data.templeUuid").value(TEMPLE.toString()))
+                    .andExpect(jsonPath("$.data.role").value("TRAINEE"))
+                    .andExpect(jsonPath("$.data.password").doesNotExist());
+        }
+        var captor = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(staffAccounts, org.mockito.Mockito.times(2)).create(captor.capture(), anyString(), anyString());
+        keys.addAll(captor.getAllValues());
+        // 같은 키는 사찰과 묶어 같은 Auth 키(64자 해시)가 된다
+        org.assertj.core.api.Assertions.assertThat(keys.get(0)).hasSize(64).isEqualTo(keys.get(1));
+    }
+
+    @Test
+    void returnsExistingMembershipOnRetryAndRejectsOtherTemple() throws Exception {
+        givenRequester(TempleRole.OWNER);
+        when(staffAccounts.create(anyString(), anyString(), anyString())).thenReturn(NEW_STAFF);
+        when(members.findByOperatorUuid(NEW_STAFF.toString()))
+                .thenReturn(Optional.of(new TempleMember(NEW_STAFF, TEMPLE, TempleRole.STAFF)));
+        send(post(STAFF_PATH, TEMPLE).contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.role").value("STAFF"));
+
+        when(members.findByOperatorUuid(NEW_STAFF.toString()))
+                .thenReturn(Optional.of(new TempleMember(NEW_STAFF, OTHER_TEMPLE, TempleRole.STAFF)));
+        send(post(STAFF_PATH, TEMPLE).contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("STAFF_ALREADY_ASSIGNED"));
+        verify(staffAccounts, never()).delete(any());
+    }
+
+    @Test
+    void passesAuthErrorsAndCompensatesFailedMembership() throws Exception {
+        givenRequester(TempleRole.OWNER);
+        when(staffAccounts.create(anyString(), anyString(), anyString()))
+                .thenThrow(new ProfileException(ErrorCode.EMAIL_ALREADY_USED));
+        send(post(STAFF_PATH, TEMPLE).contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("EMAIL_ALREADY_USED"));
+
+        org.mockito.Mockito.reset(staffAccounts);
+        when(staffAccounts.create(anyString(), anyString(), anyString())).thenReturn(NEW_STAFF);
+        when(members.findByOperatorUuid(NEW_STAFF.toString())).thenReturn(Optional.empty());
+        when(members.saveAndFlush(any(TempleMember.class))).thenThrow(new IllegalStateException("db down"));
+        send(post(STAFF_PATH, TEMPLE).contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
+                .andExpect(status().isInternalServerError());
+        verify(staffAccounts).delete(NEW_STAFF);
+    }
+
+    @Test
+    void validatesStaffCreation() throws Exception {
+        givenRequester(TempleRole.OWNER);
+        send(post(STAFF_PATH, TEMPLE).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"not-an-email\",\"password\":\"\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        send(post(STAFF_PATH, TEMPLE).header("Idempotency-Key", "k".repeat(101))
+                .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+
+        givenRequester(TempleRole.MANAGER);
+        send(post(STAFF_PATH, TEMPLE).contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(staffAccounts);
+    }
+
+    @Test
+    void changesStaffRoleExceptOwner() throws Exception {
+        givenRequester(TempleRole.OWNER);
+        var staff = employee();
+        when(members.findByTempleUuidAndOperatorUuidAndRoleNot(
+                TEMPLE.toString(), EMPLOYEE.toString(), TempleRole.OWNER)).thenReturn(Optional.of(staff));
+
+        send(patch(STAFF_PATH + "/{operatorUuid}/role", TEMPLE, EMPLOYEE)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"MANAGER\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.operatorUuid").value(EMPLOYEE.toString()))
+                .andExpect(jsonPath("$.data.templeUuid").value(TEMPLE.toString()))
+                .andExpect(jsonPath("$.data.role").value("MANAGER"));
+        verify(members).save(staff);
+
+        for (String role : new String[] {"OWNER", "ADMIN", ""}) {
+            send(patch(STAFF_PATH + "/{operatorUuid}/role", TEMPLE, EMPLOYEE)
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"" + role + "\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        }
+        send(patch(STAFF_PATH + "/{operatorUuid}/role", TEMPLE, OWNER)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"STAFF\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("STAFF_NOT_FOUND"));
+        send(patch(STAFF_PATH + "/{operatorUuid}/role", OTHER_TEMPLE, EMPLOYEE)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"STAFF\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void removesStaffAccountThenMembership() throws Exception {
+        givenRequester(TempleRole.OWNER);
+        var staff = employee();
+        when(members.findByTempleUuidAndOperatorUuidAndRoleNot(
+                TEMPLE.toString(), EMPLOYEE.toString(), TempleRole.OWNER)).thenReturn(Optional.of(staff));
+
+        send(delete(STAFF_PATH + "/{operatorUuid}", TEMPLE, EMPLOYEE)).andExpect(status().isNoContent());
+        var order = org.mockito.Mockito.inOrder(staffAccounts, members);
+        order.verify(staffAccounts).delete(EMPLOYEE);
+        order.verify(members).delete(staff);
+
+        send(delete(STAFF_PATH + "/{operatorUuid}", TEMPLE, OWNER))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("STAFF_NOT_FOUND"));
+    }
+
+    @Test
+    void keepsMembershipWhenAuthDeletionFails() throws Exception {
+        givenRequester(TempleRole.OWNER);
+        when(members.findByTempleUuidAndOperatorUuidAndRoleNot(
+                TEMPLE.toString(), EMPLOYEE.toString(), TempleRole.OWNER)).thenReturn(Optional.of(employee()));
+        doThrow(new ProfileException(ErrorCode.SERVICE_UNAVAILABLE)).when(staffAccounts).delete(EMPLOYEE);
+
+        send(delete(STAFF_PATH + "/{operatorUuid}", TEMPLE, EMPLOYEE))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error.code").value("SERVICE_UNAVAILABLE"));
+        verify(members, never()).delete(any());
+
+        givenRequester(TempleRole.STAFF);
+        send(delete(STAFF_PATH + "/{operatorUuid}", TEMPLE, EMPLOYEE)).andExpect(status().isForbidden());
+    }
+
+    private ResultActions send(MockHttpServletRequestBuilder request) throws Exception {
+        return mvc.perform(request.header("X-Internal-Token", INTERNAL_TOKEN_SECRET)
+                .header("X-User-Id", OWNER.toString()).header("X-Account-Type", "OPERATOR"));
     }
 
     private void givenRequester(TempleRole role) {
