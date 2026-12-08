@@ -101,12 +101,19 @@ class ProfileCreationListenerTest {
         assertThat(event.getAggregateUuid()).isEqualTo(USER_UUID);
         assertThat(event.getStatus()).isEqualTo(OutboxEvent.Status.PENDING);
         assertThat(event.getCreatedAt()).isEqualTo(NOW);
-        var payload = json.readTree(event.getPayload());
-        assertThat(payload.path("eventId").stringValue()).isEqualTo(event.getEventId());
-        assertThat(payload.path("eventType").stringValue()).isEqualTo("ProfileCreated");
+        var message = json.readTree(event.getPayload());
+        assertThat(message.path("eventId").stringValue()).isEqualTo(event.getEventId());
+        assertThat(message.path("eventType").stringValue()).isEqualTo("ProfileCreated");
+        assertThat(message.path("schemaVersion").intValue()).isEqualTo(1);
+        assertThat(message.path("occurredAt").stringValue()).isEqualTo("2026-12-02T01:00:00Z");
+        assertThat(message.path("producer").stringValue()).isEqualTo("member-service");
+        assertThat(message.has("traceparent")).isTrue();
+        assertThat(message.path("traceparent").isNull()).isTrue();
+        assertThat(message.size()).isEqualTo(7);
+        var payload = message.path("payload");
         assertThat(payload.path("userUuid").stringValue()).isEqualTo(USER_UUID);
         assertThat(payload.path("requestEventId").stringValue()).isEqualTo(EVENT_ID);
-        assertThat(payload.size()).isEqualTo(4);
+        assertThat(payload.size()).isEqualTo(2);
     }
 
     @Test

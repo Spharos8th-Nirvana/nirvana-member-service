@@ -59,8 +59,8 @@ Config Repo 연결 시 서비스 설정 파일 이름: `member-service.yml` (파
 
 - 이름은 국가별 규칙(AUTH-96)으로 검증합니다. 대한민국은 한글 음절만, 그 외 국가는 문자·결합 부호·내부 공백·기호(- ' ’ .)만 허용하고 한글은 금지합니다. 국가를 고르지 않으면 한글 금지만 빼고 같은 규칙입니다. 어기면 `400 VALIDATION_FAILED`입니다. Auth 가입 검증과 같은 규칙이며 공통 모듈이 생기면 옮깁니다.
 - 다른 회원이 쓰는 닉네임이면 `409 NICKNAME_TAKEN`입니다. 동시에 같은 닉네임을 저장해 고유 제약에 걸려도 같은 오류입니다. 활성 프로필이 없으면 `404 PROFILE_NOT_FOUND`입니다.
-- 닉네임이 바뀐 경우에만 같은 트랜잭션에서 `outboxEvents`에 `UserProfileUpdated`를 기록하고 `OutboxRelay`가 사용자 UUID 키로 발행합니다(MEM-39). 본문은 `eventId`(outbox 행과 같음), `eventType`, `userUuid`, `nickname`, `sourceVersion`이며 이름 등 다른 개인정보는 넣지 않습니다. `sourceVersion`은 변경 시각(UTC epoch 마이크로초)으로, 받는 쪽은 저장된 값보다 낮으면 무시합니다.
-- 토픽은 `MEMBER_PROFILE_UPDATED_TOPIC`으로 설정하며 기본값은 `nirvana.member.profile-updated`입니다.
+- 닉네임이 바뀐 경우에만 같은 트랜잭션에서 `outboxEvents`에 `UserProfileUpdated`를 기록하고 `OutboxRelay`가 사용자 UUID 키로 발행합니다(MEM-39). 메시지는 공통 봉투([Kafka 이벤트 형식](#kafka-이벤트-형식))이고 `payload`는 `userUuid`, `nickname`, `sourceVersion`이며 이름 등 다른 개인정보는 넣지 않습니다. `sourceVersion`은 변경 시각(UTC epoch 마이크로초)으로, 받는 쪽은 저장된 값보다 낮으면 무시합니다.
+- 토픽은 `MEMBER_PROFILE_UPDATED_TOPIC`으로 설정하며 기본값은 `nirvana.member.user-profile-updated`입니다.
 
 Gateway를 거치는 회원·운영자 API는 공통 내부 인증 필터로 요청자 신원을 확인합니다. Gateway와 같은 `INTERNAL_TOKEN_SECRET`을 설정해야 하며 32자 미만이거나 비어 있으면 기동하지 않습니다. 신원 헤더가 없으면 로그인 필요 API에서 `401 AUTHENTICATION_REQUIRED`, 시크릿이 다르거나 신원 헤더가 잘못되면 `401 INVALID_INTERNAL_TOKEN`, 계정 유형에 권한이 없으면 `403 FORBIDDEN`입니다.
 
@@ -80,7 +80,7 @@ Member는 Auth의 `ProfileCreationRequested` 이벤트를 받아 이름, 선택 
 - 레코드 키는 `payload.userUuid`와 같아야 합니다. 실패 처리는 [소비 실패 처리](#소비-실패-처리)를 따릅니다.
 - 처리 기록(`processedEvents`), 프로필, 완료 이벤트(`outboxEvents`의 `ProfileCreated`)를 한 트랜잭션에서 저장합니다. 닉네임이 겹치면 전체를 롤백하고 최대 5회 다시 시도합니다.
 - 같은 요청이 다시 오면 프로필은 그대로 두고, 대기 중인 `ProfileCreated`가 없을 때만 완료 이벤트를 새로 등록합니다.
-- `OutboxRelay`가 대기 중인 이벤트를 사용자 UUID 키로 발행합니다. 본문에는 outbox 행과 같은 `eventId`(Auth 멱등 키), `eventType`, `userUuid`, 원래 요청의 `requestEventId`가 들어갑니다. 완료 토픽은 `MEMBER_PROFILE_COMPLETED_TOPIC`으로 설정하며 기본값은 `nirvana.member.profile-created`입니다.
+- `OutboxRelay`가 대기 중인 이벤트를 사용자 UUID 키로 발행합니다. 메시지는 공통 봉투이고 `eventId`는 outbox 행과 같습니다(Auth 멱등 키). `payload`는 `userUuid`와 원래 요청의 `requestEventId`입니다. 완료 토픽은 `MEMBER_PROFILE_COMPLETED_TOPIC`으로 설정하며 기본값은 `nirvana.member.profile-created`입니다.
 - 발행에 실패하면 2^n초(최대 300초) 간격으로 다시 시도하며 WARN 로그를 남깁니다. 10번째 실패에서 `FAILED`로 바꾸고 ERROR 로그를 남깁니다. Spring Kafka 기본 전송 실패 로그(`LoggingProducerListener`)는 쓰지 않습니다. 발행 주기는 `MEMBER_OUTBOX_PUBLISH_INTERVAL_MS`(기본 1000), 발행기 사용 여부는 `MEMBER_OUTBOX_PUBLISHING_ENABLED`(기본 true)입니다.
 
 ## 사찰 등록 이벤트
@@ -98,6 +98,7 @@ Member는 Temple의 `TempleUpserted` 이벤트를 받아 사찰 OWNER 소속(`te
 
 모든 이벤트는 공통 봉투 `{eventId, eventType, schemaVersion, occurredAt, producer, traceparent, payload}`로 주고받습니다(AUTH-102). 이벤트별 데이터는 `payload`에만 넣습니다.
 
+- Member가 보내는 이벤트는 `schemaVersion` 1, `producer` `member-service`, `occurredAt`은 UTC ISO-8601(끝 `Z`), `traceparent`는 분산 추적 도입 전까지 `null`입니다. `outboxEvents.payload`에는 봉투 전체를 저장합니다.
 - 받는 이벤트는 `schemaVersion`이 1이 아니거나 `payload`가 객체가 아니면 형식 오류입니다. `payload`의 모르는 필드는 무시합니다.
 
 ## 소비 실패 처리

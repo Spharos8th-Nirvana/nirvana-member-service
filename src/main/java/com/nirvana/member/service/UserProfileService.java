@@ -2,6 +2,7 @@ package com.nirvana.member.service;
 
 import com.nirvana.member.domain.OutboxEvent;
 import com.nirvana.member.dto.command.SignupProfileCommand;
+import com.nirvana.member.dto.event.EventEnvelope;
 import com.nirvana.member.dto.event.ProfileCreated;
 import com.nirvana.member.dto.event.UserProfileUpdated;
 import com.nirvana.member.dto.result.ProfileResult;
@@ -104,8 +105,8 @@ public class UserProfileService {
         if (!outbox.existsByAggregateUuidAndEventTypeAndStatus(userUuid, ProfileCreated.TYPE,
                 OutboxEvent.Status.PENDING)) {
             UUID eventId = UUID.randomUUID();
-            String payload = json.writeValueAsString(
-                    ProfileCreated.of(eventId, command.userUuid(), command.eventId()));
+            String payload = json.writeValueAsString(EventEnvelope.of(eventId, ProfileCreated.TYPE,
+                    clock.instant(), new ProfileCreated(command.userUuid(), command.eventId())));
             outbox.save(new OutboxEvent(eventId.toString(), PROFILE_AGGREGATE, userUuid,
                     ProfileCreated.TYPE, payload, now));
         }
@@ -151,7 +152,8 @@ public class UserProfileService {
         Instant now = clock.instant();
         UUID eventId = UUID.randomUUID();
         long sourceVersion = ChronoUnit.MICROS.between(Instant.EPOCH, now);
-        String payload = json.writeValueAsString(UserProfileUpdated.of(eventId, userUuid, nickname, sourceVersion));
+        String payload = json.writeValueAsString(EventEnvelope.of(eventId, UserProfileUpdated.TYPE, now,
+                new UserProfileUpdated(userUuid, nickname, sourceVersion)));
         outbox.save(new OutboxEvent(eventId.toString(), PROFILE_AGGREGATE, userUuid.toString(),
                 UserProfileUpdated.TYPE, payload, LocalDateTime.ofInstant(now, ZoneOffset.UTC)));
     }

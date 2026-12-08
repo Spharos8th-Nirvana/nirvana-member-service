@@ -10,7 +10,7 @@ member:
     topic: ${AUTH_PROFILE_CREATION_REQUESTED_TOPIC:nirvana.auth.profile-creation-requested}
     legacy-topic: ${AUTH_USER_TOPIC:nirvana.auth.user}
     completed-topic: ${MEMBER_PROFILE_COMPLETED_TOPIC:nirvana.member.profile-created}
-    updated-topic: ${MEMBER_PROFILE_UPDATED_TOPIC:nirvana.member.profile-updated}
+    updated-topic: ${MEMBER_PROFILE_UPDATED_TOPIC:nirvana.member.user-profile-updated}
     group-id: ${MEMBER_PROFILE_EVENT_GROUP_ID:member-profile-creation}
   # 사찰 이벤트(TempleUpserted, 통합본 7번)를 받는 토픽과 소비 그룹
   # 토픽은 Temple 발행 코드(TempleEventRecorder)와 같은 값. 팀 토픽 이름 규칙(D-1)이 정해지면 Temple과 함께 바꾼다
@@ -38,6 +38,7 @@ spring:
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
       acks: all
       properties:
+        "[enable.idempotence]": true
         "[max.block.ms]": 2000
         "[request.timeout.ms]": 3000
         "[delivery.timeout.ms]": 6000
