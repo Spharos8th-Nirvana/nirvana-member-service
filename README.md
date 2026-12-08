@@ -120,7 +120,7 @@ Member는 Temple의 `TempleUpserted` 이벤트를 받아 사찰 OWNER 소속(`te
 - `PATCH /api/v1/temple-staff/{templeUuid}/{operatorUuid}/role`: 본문 `{"role": "MANAGER"}`. `MANAGER`, `STAFF`, `TRAINEE`만 받고 `OWNER`·그 밖의 값은 `400 VALIDATION_FAILED`입니다. 응답은 `operatorUuid`, `templeUuid`, `role`입니다.
 - `DELETE /api/v1/temple-staff/{templeUuid}/{operatorUuid}`: `204`. Auth `DELETE /internal/operators/staff/{operatorUuid}`로 계정을 지워 모든 세션을 끊은 뒤 소속을 지웁니다. Auth가 `404 OPERATOR_NOT_FOUND`면 이미 지운 것으로 보고 이어서 처리하고, 그 밖의 Auth 실패면 소속을 그대로 두고 `503 SERVICE_UNAVAILABLE`입니다. 다른 서비스 업무 기록의 운영자 UUID는 유지됩니다(MEM-18).
 - `createdAt`은 `templeMembers.createdAt`(UTC)입니다.
-- Auth 주소는 `MEMBER_AUTH_BASE_URL`로 지정하고, 비우면 Eureka에서 `auth-service`를 찾습니다. Auth 호출에는 Auth의 `INTERNAL_TOKEN_SECRET`과 같은 값을 `X-Internal-Token`으로 보냅니다.
+- Auth 주소는 `MEMBER_AUTH_BASE_URL`로 지정하고, 비우면 Eureka에서 `auth-service`를 찾습니다. 서비스 간 호출이라 Auth 호출에는 `X-Internal-Token`을 붙이지 않습니다(결정 34).
 
 ## 역할별 권한 조회·수정 API
 

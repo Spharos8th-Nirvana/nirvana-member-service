@@ -115,7 +115,6 @@ class OperatorAuthorizationApiTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
         mvc.perform(post(CHECK_PATH)
-                        .header("X-Internal-Token", INTERNAL_TOKEN_SECRET)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"operatorUuid\":\"%s\",\"action\":\"programRead\"}".formatted(OPERATOR)))
                 .andExpect(status().isBadRequest())
@@ -128,7 +127,7 @@ class OperatorAuthorizationApiTest {
     void returnsMembershipWithInternalToken() throws Exception {
         givenMember(TempleRole.OWNER);
 
-        mvc.perform(get(MEMBERSHIP_PATH, OPERATOR).header("X-Internal-Token", INTERNAL_TOKEN_SECRET))
+        mvc.perform(get(MEMBERSHIP_PATH, OPERATOR))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.operatorUuid").value(OPERATOR.toString()))
                 .andExpect(jsonPath("$.data.templeUuid").value(TEMPLE.toString()))
@@ -137,10 +136,10 @@ class OperatorAuthorizationApiTest {
 
     @Test
     void reportsMissingMembershipAndMalformedUuid() throws Exception {
-        mvc.perform(get(MEMBERSHIP_PATH, OPERATOR).header("X-Internal-Token", INTERNAL_TOKEN_SECRET))
+        mvc.perform(get(MEMBERSHIP_PATH, OPERATOR))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("MEMBERSHIP_NOT_FOUND"));
-        mvc.perform(get(MEMBERSHIP_PATH, "not-a-uuid").header("X-Internal-Token", INTERNAL_TOKEN_SECRET))
+        mvc.perform(get(MEMBERSHIP_PATH, "not-a-uuid"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
     }
@@ -180,7 +179,7 @@ class OperatorAuthorizationApiTest {
     }
 
     private ResultActions check(String action) throws Exception {
-        return mvc.perform(post(CHECK_PATH).header("X-Internal-Token", INTERNAL_TOKEN_SECRET)
+        return mvc.perform(post(CHECK_PATH)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"operatorUuid\":\"%s\",\"templeUuid\":\"%s\",\"action\":\"%s\"}"
                         .formatted(OPERATOR, TEMPLE, action)));

@@ -1,6 +1,5 @@
 package com.nirvana.member.client;
 
-import com.nirvana.internalauth.InternalAuthFilter;
 import com.nirvana.member.dto.response.ApiResponse;
 import com.nirvana.member.exception.ErrorCode;
 import com.nirvana.member.exception.ProfileException;
@@ -22,7 +21,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 /**
- * Auth POST·DELETE /internal/operators/staff. 공통 내부 토큰(X-Internal-Token)으로 인증한다.
+ * Auth POST·DELETE /internal/operators/staff. 서비스 간 호출이라 인증 헤더를 붙이지 않는다(결정 34).
  * Auth의 4xx 업무 코드 중 OWNER 화면에 그대로 보여 줄 코드만 전달하고, 나머지 실패는 SERVICE_UNAVAILABLE로 바꾼다.
  */
 @Slf4j
@@ -40,15 +39,13 @@ class AuthStaffAccountClient implements StaffAccountGateway {
     private final String baseUrl;
 
     AuthStaffAccountClient(@Value("${member.auth.base-url:}") String baseUrl,
-                           @Value("${INTERNAL_TOKEN_SECRET}") String internalTokenSecret,
                            LoadBalancerClient loadBalancer) {
         this.baseUrl = baseUrl.strip().replaceFirst("/+$", "");
         this.loadBalancer = loadBalancer;
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(2));
         factory.setReadTimeout(Duration.ofSeconds(5));
-        this.client = RestClient.builder().requestFactory(factory)
-                .defaultHeader(InternalAuthFilter.INTERNAL_TOKEN, internalTokenSecret).build();
+        this.client = RestClient.builder().requestFactory(factory).build();
     }
 
     @Override
