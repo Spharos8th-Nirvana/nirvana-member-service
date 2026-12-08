@@ -303,13 +303,18 @@ class UserProfileApiTest {
         assertThat(event.getAggregateType()).isEqualTo("PROFILE");
         assertThat(event.getAggregateUuid()).isEqualTo(USER_UUID.toString());
         assertThat(event.getStatus()).isEqualTo(OutboxEvent.Status.PENDING);
-        var payload = JsonMapper.builder().build().readTree(event.getPayload());
-        assertThat(payload.path("eventId").stringValue()).isEqualTo(event.getEventId());
-        assertThat(payload.path("eventType").stringValue()).isEqualTo("UserProfileUpdated");
+        var message = JsonMapper.builder().build().readTree(event.getPayload());
+        assertThat(message.path("eventId").stringValue()).isEqualTo(event.getEventId());
+        assertThat(message.path("eventType").stringValue()).isEqualTo("UserProfileUpdated");
+        assertThat(message.path("schemaVersion").intValue()).isEqualTo(1);
+        assertThat(message.path("occurredAt").stringValue()).endsWith("Z");
+        assertThat(message.path("producer").stringValue()).isEqualTo("member-service");
+        assertThat(message.path("traceparent").isNull()).isTrue();
+        var payload = message.path("payload");
         assertThat(payload.path("userUuid").stringValue()).isEqualTo(USER_UUID.toString());
         assertThat(payload.path("nickname").stringValue()).isEqualTo("새벽");
         assertThat(payload.path("sourceVersion").isIntegralNumber()).isTrue();
-        assertThat(payload.size()).isEqualTo(5);
+        assertThat(payload.size()).isEqualTo(3);
     }
 
     @Test
@@ -474,9 +479,9 @@ class UserProfileApiTest {
         assertThat(profile.getCountryCode()).isNull();
         var saved = ArgumentCaptor.forClass(OutboxEvent.class);
         verify(outboxEvents).save(saved.capture());
-        var payload = JsonMapper.builder().build().readTree(saved.getValue().getPayload());
+        var payload = JsonMapper.builder().build().readTree(saved.getValue().getPayload()).path("payload");
         assertThat(payload.path("nickname").stringValue()).isEqualTo("탈퇴한 회원");
-        assertThat(payload.size()).isEqualTo(5);
+        assertThat(payload.size()).isEqualTo(3);
         verify(favorites, times(2)).deleteAllOfUser(USER_UUID.toString());
     }
 
