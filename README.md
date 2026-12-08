@@ -75,9 +75,9 @@ DB 접속 시간대는 UTC로 고정합니다(팀 컨벤션 04·08). 접속 속�
 Member는 Auth의 `ProfileCreationRequested` 이벤트를 받아 이름, 선택 국가 코드, 자동 생성한 기본 닉네임을 저장합니다. 일반 회원 프로필은 이 이벤트로만 만들어지며, 예전 내부 생성 API(`POST /internal/profiles/{userUuid}`)는 삭제했습니다. 동일 사용자 UUID의 프로필이 이미 있으면 기존 프로필을 유지합니다.
 
 - Kafka 접속은 `KAFKA_BOOTSTRAP_SERVERS`로 지정합니다. 기본값은 `localhost:9092`입니다.
-- 토픽은 Auth와 같은 `AUTH_USER_TOPIC`을 사용합니다. 기본값은 `nirvana.auth.user`입니다.
+- 토픽은 `AUTH_PROFILE_CREATION_REQUESTED_TOPIC`(기본값 `nirvana.auth.profile-creation-requested`)입니다. Auth가 봉투·새 토픽으로 바꾸는 동안에는 옛 토픽 `AUTH_USER_TOPIC`(기본값 `nirvana.auth.user`)도 함께 구독하고, `payload` 객체가 없는 옛 평면 형식도 읽습니다. 옛 토픽 lag이 0이 되면 둘 다 지웁니다.
 - 컨슈머 그룹은 `MEMBER_PROFILE_EVENT_GROUP_ID`로 설정합니다. 기본값은 `member-profile-creation`입니다.
-- 저장에 실패하면 해당 레코드를 재시도합니다. 잘못된 이벤트 형식은 토픽·파티션·오프셋을 로그에 남기고 건너뜁니다.
+- 레코드 키는 `payload.userUuid`와 같아야 합니다. 실패 처리는 [소비 실패 처리](#소비-실패-처리)를 따릅니다.
 - 처리 기록(`processedEvents`), 프로필, 완료 이벤트(`outboxEvents`의 `ProfileCreated`)를 한 트랜잭션에서 저장합니다. 닉네임이 겹치면 전체를 롤백하고 최대 5회 다시 시도합니다.
 - 같은 요청이 다시 오면 프로필은 그대로 두고, 대기 중인 `ProfileCreated`가 없을 때만 완료 이벤트를 새로 등록합니다.
 - `OutboxRelay`가 대기 중인 이벤트를 사용자 UUID 키로 발행합니다. 본문에는 outbox 행과 같은 `eventId`(Auth 멱등 키), `eventType`, `userUuid`, 원래 요청의 `requestEventId`가 들어갑니다. 완료 토픽은 `MEMBER_PROFILE_COMPLETED_TOPIC`으로 설정하며 기본값은 `nirvana.member.profile-created`입니다.
@@ -85,14 +85,27 @@ Member는 Auth의 `ProfileCreationRequested` 이벤트를 받아 이름, 선택 
 
 ## 사찰 등록 이벤트
 
-Member는 Temple의 `TempleUpserted` 이벤트를 받아 사찰 OWNER 소속(`templeMembers`)과 MANAGER·STAFF·TRAINEE 역할별 기본 권한(`templeRolePermissions`)을 만듭니다(MEM-23·24·34~36). 본문에서 `eventType`, `eventId`, `templeUuid`, `ownerOperatorUuid`만 읽고 나머지 필드는 무시합니다. 같은 토픽의 다른 이벤트 종류도 무시합니다.
+Member는 Temple의 `TempleUpserted` 이벤트를 받아 사찰 OWNER 소속(`templeMembers`)과 MANAGER·STAFF·TRAINEE 역할별 기본 권한(`templeRolePermissions`)을 만듭니다(MEM-23·24·34~36). 봉투 최상위의 `eventId`, `eventType`과 `payload`의 `templeUuid`, `ownerOperatorUuid`만 읽고 사찰명·`status`·`sourceVersion` 등 나머지 필드는 무시합니다. 같은 토픽의 다른 이벤트 종류(`TempleStatusChanged` 등)도 무시합니다. Member는 빠진 행만 만들고 사찰 상태를 복사하지 않으므로 `sourceVersion`으로 순서를 거르지 않습니다.
 
-- 토픽은 `TEMPLE_EVENT_TOPIC`(기본값 `nirvana.temple.temple`), 컨슈머 그룹은 `MEMBER_TEMPLE_EVENT_GROUP_ID`(기본값 `member-temple-membership`)로 설정합니다. 토픽 기본값은 임시값이며 Kafka 이벤트 정리 논의 후 확정합니다.
+- 토픽은 `TEMPLE_EVENT_TOPIC`(기본값 `nirvana.temple.temple`), 컨슈머 그룹은 `MEMBER_TEMPLE_EVENT_GROUP_ID`(기본값 `member-temple-membership`)로 설정합니다. 토픽은 Temple 발행 코드와 같은 값이며, 팀 토픽 이름 규칙(D-1)이 정해지면 Temple과 함께 바꿉니다. 레코드 키는 `payload.templeUuid`와 같아야 합니다.
 - 처리 기록(`processedEvents`), OWNER 소속, 역할별 권한을 한 트랜잭션에서 저장합니다. 같은 `eventId`는 무시합니다.
 - 같은 사찰 이벤트가 다시 오면 이미 있는 행은 바꾸지 않고 빠진 행만 만듭니다. OWNER가 바꾼 권한 값은 그대로 둡니다.
 - 기본 권한은 명세 'Member 기본 권한' 시트 값입니다. TRAINEE는 조회 권한만 받습니다.
 - OWNER가 이미 다른 사찰 소속이거나 다른 역할이면, 또는 사찰에 다른 OWNER가 있으면 소속을 바꾸지 않고 ERROR 로그를 남깁니다. 역할별 권한은 그대로 준비합니다. OWNER 변경은 이번 범위가 아닙니다.
-- 저장에 실패하면 전체를 롤백하고 해당 레코드를 다시 처리합니다. 잘못된 이벤트 형식은 토픽·파티션·오프셋을 로그에 남기고 건너뜁니다.
+- 저장에 실패하면 전체를 롤백하고 [소비 실패 처리](#소비-실패-처리)대로 다시 처리합니다.
+
+## Kafka 이벤트 형식
+
+모든 이벤트는 공통 봉투 `{eventId, eventType, schemaVersion, occurredAt, producer, traceparent, payload}`로 주고받습니다(AUTH-102). 이벤트별 데이터는 `payload`에만 넣습니다.
+
+- 받는 이벤트는 `schemaVersion`이 1이 아니거나 `payload`가 객체가 아니면 형식 오류입니다. `payload`의 모르는 필드는 무시합니다.
+
+## 소비 실패 처리
+
+- 형식 오류(JSON 아님, 필수 필드 누락, 레코드 키 불일치, 모르는 `schemaVersion`)는 재시도하지 않고 DLT로 보내며 WARN 로그를 남깁니다.
+- 그 밖의 오류(DB 등)는 1초부터 2배씩, 최대 60초 간격으로 누적 10분 재시도한 뒤 DLT로 보내고 ERROR 로그를 남깁니다.
+- DLT는 `nirvana.dlt.{컨슈머 그룹}`의 원본과 같은 파티션입니다(`nirvana.dlt.member-profile-creation`, `nirvana.dlt.member-temple-membership`). 브로커가 토픽을 자동으로 만들지 않으면 미리 만들어야 합니다. 원인을 고친 뒤 원본 토픽으로 다시 보내면 같은 `eventId`라 중복 처리되지 않습니다.
+- 로그에는 payload 대신 토픽·파티션·오프셋만 남깁니다.
 
 ## 사찰 직원 관리 API
 

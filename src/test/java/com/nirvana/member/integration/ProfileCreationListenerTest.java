@@ -16,6 +16,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.nirvana.member.domain.OutboxEvent;
+import com.nirvana.member.exception.InvalidEventException;
 import com.nirvana.member.repository.FavoriteRepository;
 import com.nirvana.member.repository.OutboxEventRepository;
 import com.nirvana.member.repository.ProcessedEventRepository;
@@ -44,6 +45,11 @@ class ProfileCreationListenerTest {
     private static final String EVENT_ID = "bc3988dd-fd56-4eed-b359-ee6d63b7076a";
     private static final String OTHER_EVENT_ID = "b6a975dd-201f-41b1-abab-25a3c5c8be97";
     private static final String EVENT = """
+            {"eventId":"bc3988dd-fd56-4eed-b359-ee6d63b7076a","eventType":"ProfileCreationRequested",
+             "schemaVersion":1,"occurredAt":"2026-12-02T01:00:00Z","producer":"auth-service","traceparent":null,
+             "payload":{"userUuid":"74497355-d7cb-494f-8220-e9eb186c1e8c","name":"테스트 회원","countryCode":"kr"}}
+            """;
+    private static final String LEGACY_FLAT_EVENT = """
             {"eventId":"bc3988dd-fd56-4eed-b359-ee6d63b7076a","eventType":"ProfileCreationRequested",
              "userUuid":"74497355-d7cb-494f-8220-e9eb186c1e8c","name":"테스트 회원","countryCode":"kr"}
             """;
@@ -101,6 +107,24 @@ class ProfileCreationListenerTest {
         assertThat(payload.path("userUuid").stringValue()).isEqualTo(USER_UUID);
         assertThat(payload.path("requestEventId").stringValue()).isEqualTo(EVENT_ID);
         assertThat(payload.size()).isEqualTo(4);
+    }
+
+    @Test
+    void readsLegacyFlatFormatFromLegacyTopicDuringTransition() {
+        listener.receive(new ConsumerRecord<>("nirvana.auth.user", 0, 0L, USER_UUID, LEGACY_FLAT_EVENT));
+
+        verify(processedEvents).insertIfAbsent(EVENT_ID, "ProfileCreationRequested", NOW);
+        verify(profiles).saveAndFlush(argThat(profile -> profile.getUserUuid().toString().equals(USER_UUID)
+                && profile.getCountryCode().equals("KR")));
+    }
+
+    @Test
+    void rejectsUnknownSchemaVersionAndKeyMismatch() {
+        assertThrows(InvalidEventException.class,
+                () -> listener.receive(record(EVENT.replace("\"schemaVersion\":1", "\"schemaVersion\":2"))));
+        assertThrows(InvalidEventException.class, () -> listener.receive(new ConsumerRecord<>(
+                "nirvana.auth.profile-creation-requested", 0, 0L, OTHER_EVENT_ID, EVENT)));
+        verifyNoInteractions(profiles, outbox);
     }
 
     @Test
@@ -169,12 +193,12 @@ class ProfileCreationListenerTest {
     @Test
     void skipsOtherEventTypesAndRejectsInvalidProfileData() {
         listener.receive(record(EVENT.replace("ProfileCreationRequested", "UserWithdrawn")));
-        assertThrows(ProfileCreationListener.InvalidProfileCreationEvent.class,
+        assertThrows(InvalidEventException.class,
                 () -> listener.receive(record(EVENT.replace("\"kr\"", "\"zz\""))));
         verifyNoInteractions(profiles, outbox);
     }
 
     private static ConsumerRecord<String, String> record(String body) {
-        return new ConsumerRecord<>("nirvana.auth.user", 0, 0L, USER_UUID, body);
+        return new ConsumerRecord<>("nirvana.auth.profile-creation-requested", 0, 0L, USER_UUID, body);
     }
 }
