@@ -121,7 +121,7 @@ Member는 Temple의 `TempleUpserted` 이벤트를 받아 사찰 OWNER 소속(`te
 - `PATCH /api/v1/temple-staff/{templeUuid}/{operatorUuid}/role`: 본문 `{"role": "MANAGER"}`. `MANAGER`, `STAFF`, `TRAINEE`만 받고 `OWNER`·그 밖의 값은 `400 VALIDATION_FAILED`입니다. 응답은 `operatorUuid`, `templeUuid`, `role`입니다.
 - `DELETE /api/v1/temple-staff/{templeUuid}/{operatorUuid}`: `204`. Auth `DELETE /internal/operators/staff/{operatorUuid}`로 계정을 지워 모든 세션을 끊은 뒤 소속을 지웁니다. Auth가 `404 OPERATOR_NOT_FOUND`면 이미 지운 것으로 보고 이어서 처리하고, 그 밖의 Auth 실패면 소속을 그대로 두고 `503 SERVICE_UNAVAILABLE`입니다. 다른 서비스 업무 기록의 운영자 UUID는 유지됩니다(MEM-18).
 - `createdAt`은 `templeMembers.createdAt`(UTC)입니다.
-- Auth 주소는 `MEMBER_AUTH_BASE_URL`로 지정하고, 비우면 Eureka에서 `auth-service`를 찾습니다. Auth 호출에는 Auth의 `INTERNAL_TOKEN_SECRET`과 같은 값을 `X-Internal-Token`으로 보냅니다.
+- Auth 주소는 `MEMBER_AUTH_BASE_URL`로 지정하고, 비우면 Eureka에서 `auth-service`를 찾습니다. 서비스 간 호출이라 Auth 호출에는 `X-Internal-Token`을 붙이지 않습니다(결정 34).
 
 ## 역할별 권한 조회·수정 API
 
@@ -148,7 +148,7 @@ Member는 Temple의 `TempleUpserted` 이벤트를 받아 사찰 OWNER 소속(`te
 
 ## 운영자 권한 확인·소속 조회 내부 API
 
-Temple과 Booking 등 다른 서비스가 운영자 요청을 인가할 때 호출합니다. 이 API와 탈퇴 익명화 API를 포함한 모든 /internal/** 호출에는 수신 서비스의 INTERNAL_TOKEN_SECRET과 같은 값을 X-Internal-Token 헤더에 넣습니다. 호출 서비스에 헤더 전달을 먼저 배포한 뒤 Member를 배포합니다. 운영 환경에서는 Member 포트를 내부로 제한하고 Gateway에서 /internal/**를 차단합니다.
+Temple과 Booking 등 다른 서비스가 운영자 요청을 인가할 때 호출합니다. 이 API와 탈퇴 익명화 API를 포함한 서비스 간 /internal/** 호출은 인증하지 않습니다(결정 34). 호출 서비스는 X-Internal-Token과 신원 헤더를 붙이지 않고, 헤더를 붙여 보내면 Gateway 요청과 같이 검증해 시크릿이 다르면 401 INVALID_INTERNAL_TOKEN입니다. Gateway는 /internal/**를 라우팅하지 않고, 운영 환경에서는 Member 포트를 내부로 제한합니다.
 
 `POST /internal/operator-authorizations/check`는 본문 `operatorUuid`, `templeUuid`, `action`으로 현재 소속·역할·권한을 확인합니다. 응답 `data`는 `allowed`, `role`, `reason`이며, 거부도 `200`에 `allowed=false`로 돌려줍니다.
 

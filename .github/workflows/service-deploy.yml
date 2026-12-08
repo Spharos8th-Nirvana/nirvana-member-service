@@ -112,12 +112,13 @@ jobs:
           done
 
           response="$(mktemp)"
+          # Service-to-service /internal/** calls carry no token (decision 34); a wrong token is still rejected.
           status="$(curl -sS -o "$response" -w '%{http_code}' "$base_url$endpoint")"
-          test "$status" = 401
-          jq -e '.error.code == "INVALID_INTERNAL_TOKEN"' "$response"
-          status="$(curl -sS -o "$response" -w '%{http_code}' -H "X-Internal-Token: $secret" "$base_url$endpoint")"
           test "$status" = 404
           jq -e '.error.code == "MEMBERSHIP_NOT_FOUND"' "$response"
+          status="$(curl -sS -o "$response" -w '%{http_code}' -H "X-Internal-Token: wrong-$secret" "$base_url$endpoint")"
+          test "$status" = 401
+          jq -e '.error.code == "INVALID_INTERNAL_TOKEN"' "$response"
           echo "Member started and verified internal authentication."
 
       - name: Deploy to AWS server
