@@ -10,6 +10,8 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.KafkaUtils;
+import org.springframework.util.backoff.BackOff;
+import org.springframework.util.backoff.BackOffExecution;
 import org.springframework.util.backoff.ExponentialBackOff;
 
 /**
@@ -45,11 +47,25 @@ class KafkaConsumerErrorConfiguration {
         return handler;
     }
 
-    static ExponentialBackOff backOff() {
-        var backOff = new ExponentialBackOff(INITIAL_INTERVAL_MS, MULTIPLIER);
-        backOff.setMaxInterval(MAX_INTERVAL_MS);
-        backOff.setMaxElapsedTime(MAX_ELAPSED_MS);
-        return backOff;
+    static BackOff backOff() {
+        var exponential = new ExponentialBackOff(INITIAL_INTERVAL_MS, MULTIPLIER);
+        exponential.setMaxInterval(MAX_INTERVAL_MS);
+        return () -> {
+            BackOffExecution execution = exponential.start();
+            return new BackOffExecution() {
+                private long remaining = MAX_ELAPSED_MS;
+
+                @Override
+                public long nextBackOff() {
+                    if (remaining == 0) {
+                        return STOP;
+                    }
+                    long interval = Math.min(execution.nextBackOff(), remaining);
+                    remaining -= interval;
+                    return interval;
+                }
+            };
+        };
     }
 
     static TopicPartition deadLetterPartition(ConsumerRecord<?, ?> record, String groupId) {
