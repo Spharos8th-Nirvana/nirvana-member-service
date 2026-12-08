@@ -64,7 +64,7 @@ class TempleStaffController implements TempleStaffApi {
             @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody StaffCreateRequest request) {
         return ApiResponse.ok(StaffRoleResponse.from(staff.create(account.accountId(), templeUuid, idempotencyKey,
-                request.email(), request.password())));
+                request.email(), request.password(), request.name())));
     }
 
     @Override

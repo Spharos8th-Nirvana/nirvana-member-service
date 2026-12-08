@@ -90,7 +90,7 @@ class TempleStaffApiTest {
     private StaffAccountGateway staffAccounts;
 
     private static final UUID NEW_STAFF = UUID.fromString("0b9f4a8e-3c1d-4e7f-a2b6-9d8c7e6f5a41");
-    private static final String CREATE_BODY = "{\"email\":\"staff@temple.kr\",\"password\":\"Temple!2026\"}";
+    private static final String CREATE_BODY = "{\"email\":\"staff@temple.kr\",\"password\":\"Temple!2026\",\"name\":\"김직원\"}";
 
     @Test
     void listsRequestedTempleStaffExceptOwnerWithStablePaging() throws Exception {
@@ -173,7 +173,7 @@ class TempleStaffApiTest {
     @Test
     void createsTraineeStaffThroughAuth() throws Exception {
         givenRequester(TempleRole.OWNER);
-        when(staffAccounts.create(anyString(), eq("staff@temple.kr"), eq("Temple!2026"))).thenReturn(NEW_STAFF);
+        when(staffAccounts.create(anyString(), eq("staff@temple.kr"), eq("Temple!2026"), eq("김직원"))).thenReturn(NEW_STAFF);
         when(members.findByOperatorUuid(NEW_STAFF.toString())).thenReturn(Optional.empty());
         when(members.saveAndFlush(any(TempleMember.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -188,7 +188,7 @@ class TempleStaffApiTest {
                     .andExpect(jsonPath("$.data.password").doesNotExist());
         }
         var captor = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(staffAccounts, org.mockito.Mockito.times(2)).create(captor.capture(), anyString(), anyString());
+        verify(staffAccounts, org.mockito.Mockito.times(2)).create(captor.capture(), anyString(), anyString(), anyString());
         keys.addAll(captor.getAllValues());
         // 같은 키는 사찰과 묶어 같은 Auth 키(64자 해시)가 된다
         org.assertj.core.api.Assertions.assertThat(keys.get(0)).hasSize(64).isEqualTo(keys.get(1));
@@ -197,7 +197,7 @@ class TempleStaffApiTest {
     @Test
     void returnsExistingMembershipOnRetryAndRejectsOtherTemple() throws Exception {
         givenRequester(TempleRole.OWNER);
-        when(staffAccounts.create(anyString(), anyString(), anyString())).thenReturn(NEW_STAFF);
+        when(staffAccounts.create(anyString(), anyString(), anyString(), anyString())).thenReturn(NEW_STAFF);
         when(members.findByOperatorUuid(NEW_STAFF.toString()))
                 .thenReturn(Optional.of(new TempleMember(NEW_STAFF, TEMPLE, TempleRole.STAFF)));
         send(post(STAFF_PATH, TEMPLE).contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
@@ -215,14 +215,14 @@ class TempleStaffApiTest {
     @Test
     void passesAuthErrorsAndCompensatesFailedMembership() throws Exception {
         givenRequester(TempleRole.OWNER);
-        when(staffAccounts.create(anyString(), anyString(), anyString()))
+        when(staffAccounts.create(anyString(), anyString(), anyString(), anyString()))
                 .thenThrow(new ProfileException(ErrorCode.EMAIL_ALREADY_USED));
         send(post(STAFF_PATH, TEMPLE).contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("EMAIL_ALREADY_USED"));
 
         org.mockito.Mockito.reset(staffAccounts);
-        when(staffAccounts.create(anyString(), anyString(), anyString())).thenReturn(NEW_STAFF);
+        when(staffAccounts.create(anyString(), anyString(), anyString(), anyString())).thenReturn(NEW_STAFF);
         when(members.findByOperatorUuid(NEW_STAFF.toString())).thenReturn(Optional.empty());
         when(members.saveAndFlush(any(TempleMember.class))).thenThrow(new IllegalStateException("db down"));
         send(post(STAFF_PATH, TEMPLE).contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
@@ -245,6 +245,22 @@ class TempleStaffApiTest {
         givenRequester(TempleRole.MANAGER);
         send(post(STAFF_PATH, TEMPLE).contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isForbidden());
+        verifyNoInteractions(staffAccounts);
+    }
+
+    @Test
+    void requiresValidStaffName() throws Exception {
+        givenRequester(TempleRole.OWNER);
+        send(post(STAFF_PATH, TEMPLE).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"staff@temple.kr\",\"password\":\"Temple!2026\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.details[0].field").value("name"));
+        send(post(STAFF_PATH, TEMPLE).contentType(MediaType.APPLICATION_JSON)
+                .content(CREATE_BODY.replace("김직원", "직원1")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.details[0].reason").value("이름 형식을 확인해주세요."));
         verifyNoInteractions(staffAccounts);
     }
 
