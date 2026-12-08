@@ -11,7 +11,7 @@ public interface StaffAccountGateway {
      * @throws com.nirvana.member.exception.ProfileException VALIDATION_FAILED, EMAIL_ALREADY_USED,
      *         IDEMPOTENCY_CONFLICT는 Auth 응답 그대로, 그 밖의 실패는 SERVICE_UNAVAILABLE
      */
-    UUID create(String idempotencyKey, String email, String password);
+    UUID create(String idempotencyKey, String email, String password, String name);
 
     /**
      * 직원 운영자 계정을 지우고 세션을 끊는다. 이미 없는 계정(Auth 404 OPERATOR_NOT_FOUND)은 삭제 완료로 본다.
