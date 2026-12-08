@@ -4,14 +4,16 @@ server:
   port: ${SERVER_PORT:8082}
 
 member:
-  # 가입 프로필 생성 요청을 받는 토픽, 생성 완료를 보내는 토픽, 닉네임 변경을 보내는 토픽, 요청을 소비하는 그룹
+  # 가입 프로필 생성 요청을 받는 토픽(통합본 1번), 생성 완료를 보내는 토픽(2번), 닉네임 변경을 보내는 토픽(4번), 요청을 소비하는 그룹
+  # legacy-topic: Auth가 새 토픽으로 바꾸기 전까지 함께 구독하는 옛 토픽. 옛 토픽 lag 0을 확인한 뒤 지운다
   profile-events:
-    topic: ${AUTH_USER_TOPIC:nirvana.auth.user}
+    topic: ${AUTH_PROFILE_CREATION_REQUESTED_TOPIC:nirvana.auth.profile-creation-requested}
+    legacy-topic: ${AUTH_USER_TOPIC:nirvana.auth.user}
     completed-topic: ${MEMBER_PROFILE_COMPLETED_TOPIC:nirvana.member.profile-created}
     updated-topic: ${MEMBER_PROFILE_UPDATED_TOPIC:nirvana.member.profile-updated}
     group-id: ${MEMBER_PROFILE_EVENT_GROUP_ID:member-profile-creation}
-  # 사찰 등록 이벤트(TempleUpserted)를 받는 토픽과 소비 그룹
-  # 임시값: Temple이 아직 발행하지 않아 토픽 이름이 정해지지 않았다. Kafka 이벤트 정리 논의 후 확정 필요
+  # 사찰 이벤트(TempleUpserted, 통합본 7번)를 받는 토픽과 소비 그룹
+  # 토픽은 Temple 발행 코드(TempleEventRecorder)와 같은 값. 팀 토픽 이름 규칙(D-1)이 정해지면 Temple과 함께 바꾼다
   temple-events:
     topic: ${TEMPLE_EVENT_TOPIC:nirvana.temple.temple}
     group-id: ${MEMBER_TEMPLE_EVENT_GROUP_ID:member-temple-membership}

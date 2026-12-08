@@ -15,6 +15,7 @@ import com.nirvana.member.domain.OperatorAction;
 import com.nirvana.member.domain.TempleMember;
 import com.nirvana.member.domain.TempleRole;
 import com.nirvana.member.domain.TempleRolePermission;
+import com.nirvana.member.exception.InvalidEventException;
 import com.nirvana.member.repository.ProcessedEventRepository;
 import com.nirvana.member.repository.TempleMemberRepository;
 import com.nirvana.member.repository.TempleRolePermissionRepository;
@@ -44,9 +45,16 @@ class TempleEventListenerTest {
     private static final UUID OTHER_TEMPLE = UUID.fromString("3a55512b-2cfd-4d5e-afb1-2760581d6b7f");
     private static final UUID OWNER = UUID.fromString("5f0c7d2e-8a51-4c3e-9d0b-2a6f1e4b7c90");
     private static final String EVENT = """
+            {"eventId":"0b6f3c55-5d4f-4f43-9d8a-6a0c1b2e7f11","eventType":"TempleUpserted","schemaVersion":1,
+             "occurredAt":"2026-12-08T03:00:00.123Z","producer":"program-temple-service","traceparent":null,
+             "payload":{"templeUuid":"61373043-9d01-4d6b-82e7-f2e460af20fe",
+              "ownerOperatorUuid":"5f0c7d2e-8a51-4c3e-9d0b-2a6f1e4b7c90","name":"테스트 사찰","regionCode":"SEOUL",
+              "status":"PREPARING","statusChanging":false,"maxConcurrentCapacity":30,"sourceVersion":0}}
+            """;
+    private static final String LEGACY_FLAT_EVENT = """
             {"eventId":"0b6f3c55-5d4f-4f43-9d8a-6a0c1b2e7f11","eventType":"TempleUpserted",
              "templeUuid":"61373043-9d01-4d6b-82e7-f2e460af20fe",
-             "ownerOperatorUuid":"5f0c7d2e-8a51-4c3e-9d0b-2a6f1e4b7c90","name":"테스트 사찰"}
+             "ownerOperatorUuid":"5f0c7d2e-8a51-4c3e-9d0b-2a6f1e4b7c90"}
             """;
 
     private final ProcessedEventRepository processedEvents = mock(ProcessedEventRepository.class);
@@ -142,7 +150,49 @@ class TempleEventListenerTest {
             "{\"templeUuid\":\"61373043-9d01-4d6b-82e7-f2e460af20fe\"}"
     })
     void rejectsMalformedEventWithoutRetry(String value) {
-        assertThrows(TempleEventListener.InvalidTempleEvent.class, () -> listener.receive(record(value)));
+        assertThrows(InvalidEventException.class, () -> listener.receive(record(value)));
+
+        verifyNoInteractions(processedEvents, members, permissions);
+    }
+
+    @Test
+    void ignoresUnknownPayloadFieldsAndReadsIdsInsidePayload() {
+        listener.receive(record(EVENT.replace("\"sourceVersion\":0", "\"sourceVersion\":0,\"newField\":{\"a\":1}")));
+
+        verify(processedEvents).insertIfAbsent(EVENT_ID, "TempleUpserted", NOW);
+        verify(members).save(any(TempleMember.class));
+    }
+
+    @Test
+    void rejectsLegacyFlatFormat() {
+        assertThrows(InvalidEventException.class, () -> listener.receive(record(LEGACY_FLAT_EVENT)));
+
+        verifyNoInteractions(processedEvents, members, permissions);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"schemaVersion\":2", "\"schemaVersion\":\"1\"", "\"schemaVersion\":null"})
+    void rejectsUnknownSchemaVersion(String schemaVersion) {
+        assertThrows(InvalidEventException.class,
+                () -> listener.receive(record(EVENT.replace("\"schemaVersion\":1", schemaVersion))));
+
+        verifyNoInteractions(processedEvents, members, permissions);
+    }
+
+    @Test
+    void rejectsMissingPayloadFieldOrNonObjectPayload() {
+        assertThrows(InvalidEventException.class, () -> listener.receive(record(
+                EVENT.replace("\"ownerOperatorUuid\":\"5f0c7d2e-8a51-4c3e-9d0b-2a6f1e4b7c90\",", ""))));
+        assertThrows(InvalidEventException.class, () -> listener.receive(record("{\"eventId\":\"" + EVENT_ID
+                + "\",\"eventType\":\"TempleUpserted\",\"schemaVersion\":1,\"payload\":\"x\"}")));
+
+        verifyNoInteractions(processedEvents, members, permissions);
+    }
+
+    @Test
+    void rejectsRecordKeyThatDiffersFromPayloadTemple() {
+        assertThrows(InvalidEventException.class, () -> listener.receive(
+                new ConsumerRecord<>("nirvana.temple.temple", 0, 0, OTHER_TEMPLE.toString(), EVENT)));
 
         verifyNoInteractions(processedEvents, members, permissions);
     }
