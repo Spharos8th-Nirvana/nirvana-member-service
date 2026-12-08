@@ -52,12 +52,12 @@ class AuthStaffAccountClient implements StaffAccountGateway {
     }
 
     @Override
-    public UUID create(String idempotencyKey, String email, String password) {
+    public UUID create(String idempotencyKey, String email, String password, String name) {
         try {
             var response = client.post().uri(authBaseUrl() + STAFF_PATH)
                     .header("Idempotency-Key", idempotencyKey)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(new CreateRequest(email, password))
+                    .body(new CreateRequest(email, password, name))
                     .retrieve()
                     .body(new ParameterizedTypeReference<ApiResponse<CreateResponse>>() {});
             if (response == null || !response.success() || response.data() == null
@@ -127,7 +127,7 @@ class AuthStaffAccountClient implements StaffAccountGateway {
         }
     }
 
-    private record CreateRequest(String email, String password) {
+    private record CreateRequest(String email, String password, String name) {
         @Override
         public String toString() {
             return "CreateRequest";

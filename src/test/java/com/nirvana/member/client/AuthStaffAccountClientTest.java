@@ -72,12 +72,13 @@ class AuthStaffAccountClientTest {
                 {"success":true,"data":{"operatorUuid":"%s","status":"ACTIVE"},"error":null}
                 """.formatted(operatorUuid));
 
-        assertThat(client.create("key-1", "staff@temple.kr", "Temple!2026")).isEqualTo(operatorUuid);
+        assertThat(client.create("key-1", "staff@temple.kr", "Temple!2026", "김직원")).isEqualTo(operatorUuid);
         assertThat(method.get()).isEqualTo("POST");
         assertThat(path.get()).isEqualTo("/internal/operators/staff");
         assertThat(token.get()).isEqualTo(SECRET);
         assertThat(idempotencyKey.get()).isEqualTo("key-1");
-        assertThat(requestBody.get()).contains("\"email\":\"staff@temple.kr\"").contains("\"password\":\"Temple!2026\"");
+        assertThat(requestBody.get()).contains("\"email\":\"staff@temple.kr\"").contains("\"password\":\"Temple!2026\"")
+                .contains("\"name\":\"김직원\"");
         verifyNoInteractions(loadBalancer);
     }
 
@@ -91,7 +92,7 @@ class AuthStaffAccountClientTest {
 
         respond(400, error("VALIDATION_FAILED",
                 ",\"details\":[{\"field\":\"passwordCompositionValid\",\"reason\":\"조합 오류\"}]"));
-        assertThatThrownBy(() -> client.create("k", "staff@temple.kr", "weak"))
+        assertThatThrownBy(() -> client.create("k", "staff@temple.kr", "weak", "김직원"))
                 .isInstanceOfSatisfying(ProfileException.class, exception -> {
                     assertThat(exception.errorCode()).isEqualTo(ErrorCode.VALIDATION_FAILED);
                     assertThat(exception.details()).singleElement()
@@ -159,7 +160,7 @@ class AuthStaffAccountClientTest {
     }
 
     private void assertCreateFails(ErrorCode expected) {
-        assertThatThrownBy(() -> client.create("k", "staff@temple.kr", "Temple!2026"))
+        assertThatThrownBy(() -> client.create("k", "staff@temple.kr", "Temple!2026", "김직원"))
                 .isInstanceOfSatisfying(ProfileException.class,
                         exception -> assertThat(exception.errorCode()).isEqualTo(expected));
     }

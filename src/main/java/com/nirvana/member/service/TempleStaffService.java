@@ -61,7 +61,7 @@ public class TempleStaffService {
     }
 
     /**
-     * Auth에 직원 계정을 만들고 TRAINEE 소속을 등록한다 (MEM-09~12·17).
+     * Auth에 직원 계정을 만들고 TRAINEE 소속을 등록한다 (MEM-09~12·17). 직원 이름은 Auth 운영자 계정에 저장한다.
      * 같은 Idempotency-Key로 다시 오면 Auth가 처음 만든 계정을 돌려주고, 이미 등록한 소속을 그대로 응답한다.
      * 소속 저장이 실패하면 방금 만든 Auth 계정을 지워 계정만 남지 않게 한다.
      *
@@ -70,9 +70,10 @@ public class TempleStaffService {
      *                          IDEMPOTENCY_CONFLICT, SERVICE_UNAVAILABLE
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public StaffRoleResult create(UUID requester, UUID templeUuid, String idempotencyKey, String email, String password) {
+    public StaffRoleResult create(UUID requester, UUID templeUuid, String idempotencyKey, String email, String password,
+                                  String name) {
         ownership.requireOwner(requester, templeUuid);
-        UUID operatorUuid = accounts.create(authIdempotencyKey(templeUuid, idempotencyKey), email, password);
+        UUID operatorUuid = accounts.create(authIdempotencyKey(templeUuid, idempotencyKey), email, password, name);
         try {
             return transactions.execute(status -> StaffRoleResult.from(assignTrainee(templeUuid, operatorUuid)));
         } catch (ProfileException exception) {

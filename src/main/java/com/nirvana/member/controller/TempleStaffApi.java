@@ -51,7 +51,7 @@ interface TempleStaffApi {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201",
                 description = "직원 추가됨(role=TRAINEE)", useReturnTypeSchema = true),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
-                description = "VALIDATION_FAILED(이메일 형식, 비밀번호 정책, Idempotency-Key 100자 초과)"),
+                description = "VALIDATION_FAILED(이메일 형식, 비밀번호 정책, 이름 형식, Idempotency-Key 100자 초과)"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401",
                 description = "AUTHENTICATION_REQUIRED 또는 INVALID_INTERNAL_TOKEN"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "FORBIDDEN"),
