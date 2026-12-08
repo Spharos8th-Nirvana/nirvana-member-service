@@ -145,9 +145,20 @@ class OperatorAuthorizationApiTest {
                 .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
     }
 
+    // 결정 34: 서비스 간 호출은 헤더 없이 온다
     @Test
-    void rejectsInternalRequestsWithoutToken() throws Exception {
+    void acceptsInternalRequestsWithoutToken() throws Exception {
+        givenMember(TempleRole.OWNER);
+
         mvc.perform(get(MEMBERSHIP_PATH, OPERATOR))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.role").value("OWNER"));
+    }
+
+    // 헤더를 붙였다면 Gateway 요청과 같이 검증한다
+    @Test
+    void rejectsInternalRequestsWithWrongToken() throws Exception {
+        mvc.perform(get(MEMBERSHIP_PATH, OPERATOR).header("X-Internal-Token", "wrong-" + INTERNAL_TOKEN_SECRET))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("INVALID_INTERNAL_TOKEN"));
         verifyNoInteractions(members);
