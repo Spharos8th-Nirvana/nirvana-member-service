@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.nirvana.member.exception.InvalidEventException;
+import java.util.ArrayList;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.listener.ListenerExecutionFailedException;
@@ -32,21 +33,17 @@ class KafkaConsumerErrorConfigurationTest {
     }
 
     @Test
-    void retriesFromOneSecondDoublingUpToOneMinuteForTenMinutes() {
+    void retriesWithExponentialDelaysWithinTenMinutes() {
         BackOffExecution execution = KafkaConsumerErrorConfiguration.backOff().start();
-        long elapsed = 0;
-        long previous = 0;
-        int attempts = 0;
+        var delays = new ArrayList<Long>();
         for (long interval = execution.nextBackOff(); interval != BackOffExecution.STOP;
              interval = execution.nextBackOff()) {
-            if (attempts == 0) {
-                assertThat(interval).isEqualTo(1_000);
-            }
-            assertThat(interval).isLessThanOrEqualTo(60_000).isGreaterThanOrEqualTo(previous);
-            previous = interval;
-            elapsed += interval;
-            attempts++;
+            delays.add(interval);
         }
-        assertThat(elapsed).isBetween(540_000L, 660_000L);
+
+        assertThat(delays).startsWith(1_000L, 2_000L, 4_000L, 8_000L, 16_000L, 32_000L, 60_000L)
+                .endsWith(60_000L, 57_000L);
+        assertThat(delays).allMatch(interval -> interval > 0 && interval <= 60_000L);
+        assertThat(delays.stream().mapToLong(Long::longValue).sum()).isEqualTo(600_000L);
     }
 }
