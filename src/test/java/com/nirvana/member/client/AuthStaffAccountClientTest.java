@@ -23,7 +23,6 @@ import org.springframework.cloud.client.DefaultServiceInstance;
 import org.springframework.cloud.client.loadbalancer.LoadBalancerClient;
 
 class AuthStaffAccountClientTest {
-    private static final String SECRET = "test-internal-token-secret-0123456789";
     private final UUID operatorUuid = UUID.randomUUID();
     private final AtomicReference<String> method = new AtomicReference<>();
     private final AtomicReference<String> path = new AtomicReference<>();
@@ -58,7 +57,7 @@ class AuthStaffAccountClientTest {
         });
         server.start();
         client = new AuthStaffAccountClient("http://127.0.0.1:" + server.getAddress().getPort() + "/",
-                SECRET, loadBalancer);
+                loadBalancer);
     }
 
     @AfterEach
@@ -75,7 +74,7 @@ class AuthStaffAccountClientTest {
         assertThat(client.create("key-1", "staff@temple.kr", "Temple!2026", "김직원")).isEqualTo(operatorUuid);
         assertThat(method.get()).isEqualTo("POST");
         assertThat(path.get()).isEqualTo("/internal/operators/staff");
-        assertThat(token.get()).isEqualTo(SECRET);
+        assertThat(token.get()).isNull();
         assertThat(idempotencyKey.get()).isEqualTo("key-1");
         assertThat(requestBody.get()).contains("\"email\":\"staff@temple.kr\"").contains("\"password\":\"Temple!2026\"")
                 .contains("\"name\":\"김직원\"");
@@ -118,7 +117,7 @@ class AuthStaffAccountClientTest {
         assertThatCode(() -> client.delete(operatorUuid)).doesNotThrowAnyException();
         assertThat(method.get()).isEqualTo("DELETE");
         assertThat(path.get()).isEqualTo("/internal/operators/staff/" + operatorUuid);
-        assertThat(token.get()).isEqualTo(SECRET);
+        assertThat(token.get()).isNull();
 
         respond(404, error("OPERATOR_NOT_FOUND", ""));
         assertThatCode(() -> client.delete(operatorUuid)).doesNotThrowAnyException();
@@ -139,14 +138,14 @@ class AuthStaffAccountClientTest {
                 "auth-1", "auth-service", "127.0.0.1", server.getAddress().getPort(), false));
         respond(204, "");
 
-        var discovered = new AuthStaffAccountClient("", SECRET, loadBalancer);
+        var discovered = new AuthStaffAccountClient("", loadBalancer);
         assertThatCode(() -> discovered.delete(operatorUuid)).doesNotThrowAnyException();
         assertThat(path.get()).isEqualTo("/internal/operators/staff/" + operatorUuid);
     }
 
     @Test
     void isUnavailableWithoutAuthInstance() {
-        assertDeleteUnavailable(new AuthStaffAccountClient("", SECRET, loadBalancer));
+        assertDeleteUnavailable(new AuthStaffAccountClient("", loadBalancer));
     }
 
     private void respond(int status, String body) {

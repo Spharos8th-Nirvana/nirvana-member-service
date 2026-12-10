@@ -59,8 +59,8 @@ Config Repo 연결 시 서비스 설정 파일 이름: `member-service.yml` (파
 
 - 이름은 국가별 규칙(AUTH-96)으로 검증합니다. 대한민국은 한글 음절만, 그 외 국가는 문자·결합 부호·내부 공백·기호(- ' ’ .)만 허용하고 한글은 금지합니다. 국가를 고르지 않으면 한글 금지만 빼고 같은 규칙입니다. 어기면 `400 VALIDATION_FAILED`입니다. Auth 가입 검증과 같은 규칙이며 공통 모듈이 생기면 옮깁니다.
 - 다른 회원이 쓰는 닉네임이면 `409 NICKNAME_TAKEN`입니다. 동시에 같은 닉네임을 저장해 고유 제약에 걸려도 같은 오류입니다. 활성 프로필이 없으면 `404 PROFILE_NOT_FOUND`입니다.
-- 닉네임이 바뀐 경우에만 같은 트랜잭션에서 `outboxEvents`에 `UserProfileUpdated`를 기록하고 `OutboxRelay`가 사용자 UUID 키로 발행합니다(MEM-39). 본문은 `eventId`(outbox 행과 같음), `eventType`, `userUuid`, `nickname`, `sourceVersion`이며 이름 등 다른 개인정보는 넣지 않습니다. `sourceVersion`은 변경 시각(UTC epoch 마이크로초)으로, 받는 쪽은 저장된 값보다 낮으면 무시합니다.
-- 토픽은 `MEMBER_PROFILE_UPDATED_TOPIC`으로 설정하며 기본값은 `nirvana.member.profile-updated`입니다.
+- 닉네임이 바뀐 경우에만 같은 트랜잭션에서 `outboxEvents`에 `UserProfileUpdated`를 기록하고 `OutboxRelay`가 사용자 UUID 키로 발행합니다(MEM-39). 메시지는 공통 봉투([Kafka 이벤트 형식](#kafka-이벤트-형식))이고 `payload`는 `userUuid`, `nickname`, `sourceVersion`이며 이름 등 다른 개인정보는 넣지 않습니다. `sourceVersion`은 변경 시각(UTC epoch 마이크로초)으로, 받는 쪽은 저장된 값보다 낮으면 무시합니다.
+- 토픽은 `MEMBER_PROFILE_UPDATED_TOPIC`으로 설정하며 기본값은 `nirvana.member.user-profile-updated`입니다.
 
 Gateway를 거치는 회원·운영자 API는 공통 내부 인증 필터로 요청자 신원을 확인합니다. Gateway와 같은 `INTERNAL_TOKEN_SECRET`을 설정해야 하며 32자 미만이거나 비어 있으면 기동하지 않습니다. 신원 헤더가 없으면 로그인 필요 API에서 `401 AUTHENTICATION_REQUIRED`, 시크릿이 다르거나 신원 헤더가 잘못되면 `401 INVALID_INTERNAL_TOKEN`, 계정 유형에 권한이 없으면 `403 FORBIDDEN`입니다.
 
@@ -75,24 +75,38 @@ DB 접속 시간대는 UTC로 고정합니다(팀 컨벤션 04·08). 접속 속�
 Member는 Auth의 `ProfileCreationRequested` 이벤트를 받아 이름, 선택 국가 코드, 자동 생성한 기본 닉네임을 저장합니다. 일반 회원 프로필은 이 이벤트로만 만들어지며, 예전 내부 생성 API(`POST /internal/profiles/{userUuid}`)는 삭제했습니다. 동일 사용자 UUID의 프로필이 이미 있으면 기존 프로필을 유지합니다.
 
 - Kafka 접속은 `KAFKA_BOOTSTRAP_SERVERS`로 지정합니다. 기본값은 `localhost:9092`입니다.
-- 토픽은 Auth와 같은 `AUTH_USER_TOPIC`을 사용합니다. 기본값은 `nirvana.auth.user`입니다.
+- 토픽은 `AUTH_PROFILE_CREATION_REQUESTED_TOPIC`(기본값 `nirvana.auth.profile-creation-requested`)입니다. Auth가 봉투·새 토픽으로 바꾸는 동안에는 옛 토픽 `AUTH_USER_TOPIC`(기본값 `nirvana.auth.user`)도 함께 구독하고, `payload` 객체가 없는 옛 평면 형식도 읽습니다. 옛 토픽 lag이 0이 되면 둘 다 지웁니다.
 - 컨슈머 그룹은 `MEMBER_PROFILE_EVENT_GROUP_ID`로 설정합니다. 기본값은 `member-profile-creation`입니다.
-- 저장에 실패하면 해당 레코드를 재시도합니다. 잘못된 이벤트 형식은 토픽·파티션·오프셋을 로그에 남기고 건너뜁니다.
+- 레코드 키는 `payload.userUuid`와 같아야 합니다. 실패 처리는 [소비 실패 처리](#소비-실패-처리)를 따릅니다.
 - 처리 기록(`processedEvents`), 프로필, 완료 이벤트(`outboxEvents`의 `ProfileCreated`)를 한 트랜잭션에서 저장합니다. 닉네임이 겹치면 전체를 롤백하고 최대 5회 다시 시도합니다.
 - 같은 요청이 다시 오면 프로필은 그대로 두고, 대기 중인 `ProfileCreated`가 없을 때만 완료 이벤트를 새로 등록합니다.
-- `OutboxRelay`가 대기 중인 이벤트를 사용자 UUID 키로 발행합니다. 본문에는 outbox 행과 같은 `eventId`(Auth 멱등 키), `eventType`, `userUuid`, 원래 요청의 `requestEventId`가 들어갑니다. 완료 토픽은 `MEMBER_PROFILE_COMPLETED_TOPIC`으로 설정하며 기본값은 `nirvana.member.profile-created`입니다.
+- `OutboxRelay`가 대기 중인 이벤트를 사용자 UUID 키로 발행합니다. 메시지는 공통 봉투이고 `eventId`는 outbox 행과 같습니다(Auth 멱등 키). `payload`는 `userUuid`와 원래 요청의 `requestEventId`입니다. 완료 토픽은 `MEMBER_PROFILE_COMPLETED_TOPIC`으로 설정하며 기본값은 `nirvana.member.profile-created`입니다.
 - 발행에 실패하면 2^n초(최대 300초) 간격으로 다시 시도하며 WARN 로그를 남깁니다. 10번째 실패에서 `FAILED`로 바꾸고 ERROR 로그를 남깁니다. Spring Kafka 기본 전송 실패 로그(`LoggingProducerListener`)는 쓰지 않습니다. 발행 주기는 `MEMBER_OUTBOX_PUBLISH_INTERVAL_MS`(기본 1000), 발행기 사용 여부는 `MEMBER_OUTBOX_PUBLISHING_ENABLED`(기본 true)입니다.
 
 ## 사찰 등록 이벤트
 
-Member는 Temple의 `TempleUpserted` 이벤트를 받아 사찰 OWNER 소속(`templeMembers`)과 MANAGER·STAFF·TRAINEE 역할별 기본 권한(`templeRolePermissions`)을 만듭니다(MEM-23·24·34~36). 본문에서 `eventType`, `eventId`, `templeUuid`, `ownerOperatorUuid`만 읽고 나머지 필드는 무시합니다. 같은 토픽의 다른 이벤트 종류도 무시합니다.
+Member는 Temple의 `TempleUpserted` 이벤트를 받아 사찰 OWNER 소속(`templeMembers`)과 MANAGER·STAFF·TRAINEE 역할별 기본 권한(`templeRolePermissions`)을 만듭니다(MEM-23·24·34~36). 봉투 최상위의 `eventId`, `eventType`과 `payload`의 `templeUuid`, `ownerOperatorUuid`만 읽고 사찰명·`status`·`sourceVersion` 등 나머지 필드는 무시합니다. 같은 토픽의 다른 이벤트 종류(`TempleStatusChanged` 등)도 무시합니다. Member는 빠진 행만 만들고 사찰 상태를 복사하지 않으므로 `sourceVersion`으로 순서를 거르지 않습니다.
 
-- 토픽은 `TEMPLE_EVENT_TOPIC`(기본값 `nirvana.temple.temple`), 컨슈머 그룹은 `MEMBER_TEMPLE_EVENT_GROUP_ID`(기본값 `member-temple-membership`)로 설정합니다. 토픽 기본값은 임시값이며 Kafka 이벤트 정리 논의 후 확정합니다.
+- 토픽은 `TEMPLE_EVENT_TOPIC`(기본값 `nirvana.temple.temple`), 컨슈머 그룹은 `MEMBER_TEMPLE_EVENT_GROUP_ID`(기본값 `member-temple-membership`)로 설정합니다. 토픽은 Temple 발행 코드와 같은 값이며, 팀 토픽 이름 규칙(D-1)이 정해지면 Temple과 함께 바꿉니다. 레코드 키는 `payload.templeUuid`와 같아야 합니다.
 - 처리 기록(`processedEvents`), OWNER 소속, 역할별 권한을 한 트랜잭션에서 저장합니다. 같은 `eventId`는 무시합니다.
 - 같은 사찰 이벤트가 다시 오면 이미 있는 행은 바꾸지 않고 빠진 행만 만듭니다. OWNER가 바꾼 권한 값은 그대로 둡니다.
 - 기본 권한은 명세 'Member 기본 권한' 시트 값입니다. TRAINEE는 조회 권한만 받습니다.
 - OWNER가 이미 다른 사찰 소속이거나 다른 역할이면, 또는 사찰에 다른 OWNER가 있으면 소속을 바꾸지 않고 ERROR 로그를 남깁니다. 역할별 권한은 그대로 준비합니다. OWNER 변경은 이번 범위가 아닙니다.
-- 저장에 실패하면 전체를 롤백하고 해당 레코드를 다시 처리합니다. 잘못된 이벤트 형식은 토픽·파티션·오프셋을 로그에 남기고 건너뜁니다.
+- 저장에 실패하면 전체를 롤백하고 [소비 실패 처리](#소비-실패-처리)대로 다시 처리합니다.
+
+## Kafka 이벤트 형식
+
+모든 이벤트는 공통 봉투 `{eventId, eventType, schemaVersion, occurredAt, producer, traceparent, payload}`로 주고받습니다(AUTH-102). 이벤트별 데이터는 `payload`에만 넣습니다.
+
+- Member가 보내는 이벤트는 `schemaVersion` 1, `producer` `member-service`, `occurredAt`은 UTC ISO-8601(끝 `Z`), `traceparent`는 분산 추적 도입 전까지 `null`입니다. `outboxEvents.payload`에는 봉투 전체를 저장합니다.
+- 받는 이벤트는 `schemaVersion`이 1이 아니거나 `payload`가 객체가 아니면 형식 오류입니다. `payload`의 모르는 필드는 무시합니다.
+
+## 소비 실패 처리
+
+- 형식 오류(JSON 아님, 필수 필드 누락, 레코드 키 불일치, 모르는 `schemaVersion`)는 재시도하지 않고 DLT로 보내며 WARN 로그를 남깁니다.
+- 그 밖의 오류(DB 등)는 1초부터 2배씩, 최대 60초 간격으로 누적 10분 재시도한 뒤 DLT로 보내고 ERROR 로그를 남깁니다.
+- DLT는 `nirvana.dlt.{컨슈머 그룹}`의 원본과 같은 파티션입니다(`nirvana.dlt.member-profile-creation`, `nirvana.dlt.member-temple-membership`). 브로커가 토픽을 자동으로 만들지 않으면 미리 만들어야 합니다. 원인을 고친 뒤 원본 토픽으로 다시 보내면 같은 `eventId`라 중복 처리되지 않습니다.
+- 로그에는 payload 대신 토픽·파티션·오프셋만 남깁니다.
 
 ## 사찰 직원 관리 API
 
@@ -107,7 +121,7 @@ Member는 Temple의 `TempleUpserted` 이벤트를 받아 사찰 OWNER 소속(`te
 - `PATCH /api/v1/temple-staff/{templeUuid}/{operatorUuid}/role`: 본문 `{"role": "MANAGER"}`. `MANAGER`, `STAFF`, `TRAINEE`만 받고 `OWNER`·그 밖의 값은 `400 VALIDATION_FAILED`입니다. 응답은 `operatorUuid`, `templeUuid`, `role`입니다.
 - `DELETE /api/v1/temple-staff/{templeUuid}/{operatorUuid}`: `204`. Auth `DELETE /internal/operators/staff/{operatorUuid}`로 계정을 지워 모든 세션을 끊은 뒤 소속을 지웁니다. Auth가 `404 OPERATOR_NOT_FOUND`면 이미 지운 것으로 보고 이어서 처리하고, 그 밖의 Auth 실패면 소속을 그대로 두고 `503 SERVICE_UNAVAILABLE`입니다. 다른 서비스 업무 기록의 운영자 UUID는 유지됩니다(MEM-18).
 - `createdAt`은 `templeMembers.createdAt`(UTC)입니다.
-- Auth 주소는 `MEMBER_AUTH_BASE_URL`로 지정하고, 비우면 Eureka에서 `auth-service`를 찾습니다. Auth 호출에는 Auth의 `INTERNAL_TOKEN_SECRET`과 같은 값을 `X-Internal-Token`으로 보냅니다.
+- Auth 주소는 `MEMBER_AUTH_BASE_URL`로 지정하고, 비우면 Eureka에서 `auth-service`를 찾습니다. 서비스 간 호출이라 Auth 호출에는 `X-Internal-Token`을 붙이지 않습니다(결정 34).
 
 ## 역할별 권한 조회·수정 API
 
@@ -134,7 +148,7 @@ Member는 Temple의 `TempleUpserted` 이벤트를 받아 사찰 OWNER 소속(`te
 
 ## 운영자 권한 확인·소속 조회 내부 API
 
-Temple과 Booking 등 다른 서비스가 운영자 요청을 인가할 때 호출합니다. 이 API와 탈퇴 익명화 API를 포함한 모든 /internal/** 호출에는 수신 서비스의 INTERNAL_TOKEN_SECRET과 같은 값을 X-Internal-Token 헤더에 넣습니다. 호출 서비스에 헤더 전달을 먼저 배포한 뒤 Member를 배포합니다. 운영 환경에서는 Member 포트를 내부로 제한하고 Gateway에서 /internal/**를 차단합니다.
+Temple과 Booking 등 다른 서비스가 운영자 요청을 인가할 때 호출합니다. 이 API와 탈퇴 익명화 API를 포함한 서비스 간 /internal/** 호출은 인증하지 않습니다(결정 34). 호출 서비스는 X-Internal-Token과 신원 헤더를 붙이지 않고, 헤더를 붙여 보내면 Gateway 요청과 같이 검증해 시크릿이 다르면 401 INVALID_INTERNAL_TOKEN입니다. Gateway는 /internal/**를 라우팅하지 않고, 운영 환경에서는 Member 포트를 내부로 제한합니다.
 
 `POST /internal/operator-authorizations/check`는 본문 `operatorUuid`, `templeUuid`, `action`으로 현재 소속·역할·권한을 확인합니다. 응답 `data`는 `allowed`, `role`, `reason`이며, 거부도 `200`에 `allowed=false`로 돌려줍니다.
 

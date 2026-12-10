@@ -2,6 +2,7 @@ package com.nirvana.member.service;
 
 import com.nirvana.member.domain.OutboxEvent;
 import com.nirvana.member.dto.command.SignupProfileCommand;
+import com.nirvana.member.dto.event.EventEnvelope;
 import com.nirvana.member.dto.event.ProfileCreated;
 import com.nirvana.member.dto.event.UserProfileUpdated;
 import com.nirvana.member.dto.result.ProfileResult;
@@ -64,7 +65,7 @@ public class UserProfileService {
     }
 
     /**
-     * 가입 이벤트로 프로필을 만들고 완료 이벤트를 outbox에 기록한다 (MEM-01).
+     * 가입 이벤트로 프로필을 만들고 완료 이벤트와 첫 닉네임 이벤트를 outbox에 기록한다 (MEM-01·39).
      * 시도마다 한 트랜잭션에서 처리 기록·프로필·outbox를 함께 커밋하고, 닉네임이 겹치면 전체를 롤백한 뒤 다시 시도한다.
      */
     public void createFromSignup(SignupProfileCommand command) {
@@ -99,13 +100,16 @@ public class UserProfileService {
             }
             profiles.saveAndFlush(new UserProfile(command.userUuid(), command.name().strip(), nickname,
                     command.countryCode()));
+            // Community가 첫 닉네임 사본을 갖도록 생성할 때 한 번만 알린다. 재처리 때 다시 내면 닉네임 변경과 겹쳐
+            // 옛 닉네임이 늦은 sourceVersion으로 나갈 수 있으므로 내지 않는다 (MEM-39, 결정 40).
+            recordNicknameChange(command.userUuid(), nickname);
         }
         // 같은 요청이 다시 왔다면 Auth가 완료 이벤트를 받지 못한 것이므로, 대기 중인 건이 없을 때 새로 등록한다 (AUTH-19 ⑤).
         if (!outbox.existsByAggregateUuidAndEventTypeAndStatus(userUuid, ProfileCreated.TYPE,
                 OutboxEvent.Status.PENDING)) {
             UUID eventId = UUID.randomUUID();
-            String payload = json.writeValueAsString(
-                    ProfileCreated.of(eventId, command.userUuid(), command.eventId()));
+            String payload = json.writeValueAsString(EventEnvelope.of(eventId, ProfileCreated.TYPE,
+                    clock.instant(), new ProfileCreated(command.userUuid(), command.eventId())));
             outbox.save(new OutboxEvent(eventId.toString(), PROFILE_AGGREGATE, userUuid,
                     ProfileCreated.TYPE, payload, now));
         }
@@ -151,7 +155,8 @@ public class UserProfileService {
         Instant now = clock.instant();
         UUID eventId = UUID.randomUUID();
         long sourceVersion = ChronoUnit.MICROS.between(Instant.EPOCH, now);
-        String payload = json.writeValueAsString(UserProfileUpdated.of(eventId, userUuid, nickname, sourceVersion));
+        String payload = json.writeValueAsString(EventEnvelope.of(eventId, UserProfileUpdated.TYPE, now,
+                new UserProfileUpdated(userUuid, nickname, sourceVersion)));
         outbox.save(new OutboxEvent(eventId.toString(), PROFILE_AGGREGATE, userUuid.toString(),
                 UserProfileUpdated.TYPE, payload, LocalDateTime.ofInstant(now, ZoneOffset.UTC)));
     }
