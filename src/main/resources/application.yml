@@ -13,9 +13,9 @@ member:
     updated-topic: ${MEMBER_PROFILE_UPDATED_TOPIC:nirvana.member.user-profile-updated}
     group-id: ${MEMBER_PROFILE_EVENT_GROUP_ID:member-profile-creation}
   # 사찰 이벤트(TempleUpserted, 통합본 7번)를 받는 토픽과 소비 그룹
-  # 토픽은 Temple 발행 코드(TempleEventRecorder)와 같은 값. 팀 토픽 이름 규칙(D-1)이 정해지면 Temple과 함께 바꾼다
+  # 토픽은 통합본 7번 이름이며 Temple 발행 코드(OutboxTopics)와 같은 값
   temple-events:
-    topic: ${TEMPLE_EVENT_TOPIC:nirvana.temple.temple}
+    topic: ${TEMPLE_EVENT_TOPIC:nirvana.temple.temple-upserted}
     group-id: ${MEMBER_TEMPLE_EVENT_GROUP_ID:member-temple-membership}
   # 직원 계정을 만들고 지우는 Auth 내부 API 주소. 비우면 Eureka에서 auth-service를 찾는다
   auth:

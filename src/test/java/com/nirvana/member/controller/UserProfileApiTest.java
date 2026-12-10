@@ -116,6 +116,27 @@ class UserProfileApiTest {
     }
 
     @Test
+    void looksUpActiveProfileNamesByUuid() throws Exception {
+        when(profiles.findAllByUserUuidInAndDeletedAtIsNull(List.of(USER_UUID.toString())))
+                .thenReturn(List.of(new UserProfile(USER_UUID, "테스트 회원", "산책", "KR")));
+
+        mvc.perform(post("/internal/profiles/lookup").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userUuids\":[\"" + USER_UUID + "\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].userUuid").value(USER_UUID.toString()))
+                .andExpect(jsonPath("$.data[0].name").value("테스트 회원"))
+                .andExpect(jsonPath("$.data[0].nickname").doesNotExist());
+    }
+
+    @Test
+    void rejectsEmptyProfileLookup() throws Exception {
+        mvc.perform(post("/internal/profiles/lookup").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userUuids\":[]}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(profiles);
+    }
+
+    @Test
     void returnsFavoriteStatusInRequestOrderUsingOneScopedLookup() throws Exception {
         var ids = List.of(TEMPLE_UUID.toString(), OTHER_TEMPLE_UUID.toString());
         when(favorites.findFavoritedTargetUuids(USER_UUID.toString(), FavoriteTargetType.TEMPLE, ids))

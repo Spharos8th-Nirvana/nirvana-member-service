@@ -192,7 +192,7 @@ class TempleEventListenerTest {
     @Test
     void rejectsRecordKeyThatDiffersFromPayloadTemple() {
         assertThrows(InvalidEventException.class, () -> listener.receive(
-                new ConsumerRecord<>("nirvana.temple.temple", 0, 0, OTHER_TEMPLE.toString(), EVENT)));
+                new ConsumerRecord<>("nirvana.temple.temple-upserted", 0, 0, OTHER_TEMPLE.toString(), EVENT)));
 
         verifyNoInteractions(processedEvents, members, permissions);
     }
@@ -218,6 +218,6 @@ class TempleEventListenerTest {
     }
 
     private static ConsumerRecord<String, String> record(String value) {
-        return new ConsumerRecord<>("nirvana.temple.temple", 0, 0, TEMPLE.toString(), value);
+        return new ConsumerRecord<>("nirvana.temple.temple-upserted", 0, 0, TEMPLE.toString(), value);
     }
 }

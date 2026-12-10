@@ -2,6 +2,8 @@ package com.nirvana.member.repository;
 
 import com.nirvana.member.domain.UserProfile;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -11,6 +13,8 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, Long> 
     boolean existsByUserUuid(String userUuid);
 
     Optional<UserProfile> findByUserUuidAndDeletedAtIsNull(String userUuid);
+
+    List<UserProfile> findAllByUserUuidInAndDeletedAtIsNull(Collection<String> userUuids);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select profile from UserProfile profile where profile.userUuid = ?1 and profile.deletedAt is null")

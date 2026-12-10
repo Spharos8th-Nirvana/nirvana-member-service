@@ -12,7 +12,7 @@ import org.springframework.util.backoff.BackOffExecution;
 
 class KafkaConsumerErrorConfigurationTest {
     private static final ConsumerRecord<String, String> RECORD =
-            new ConsumerRecord<>("nirvana.temple.temple", 2, 10L, "key", "{}");
+            new ConsumerRecord<>("nirvana.temple.temple-upserted", 2, 10L, "key", "{}");
 
     @Test
     void sendsToGroupDeadLetterTopicOnSamePartition() {
