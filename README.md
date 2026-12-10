@@ -87,7 +87,7 @@ Member는 Auth의 `ProfileCreationRequested` 이벤트를 받아 이름, 선택 
 
 Member는 Temple의 `TempleUpserted` 이벤트를 받아 사찰 OWNER 소속(`templeMembers`)과 MANAGER·STAFF·TRAINEE 역할별 기본 권한(`templeRolePermissions`)을 만듭니다(MEM-23·24·34~36). 봉투 최상위의 `eventId`, `eventType`과 `payload`의 `templeUuid`, `ownerOperatorUuid`만 읽고 사찰명·`status`·`sourceVersion` 등 나머지 필드는 무시합니다. 같은 토픽의 다른 이벤트 종류(`TempleStatusChanged` 등)도 무시합니다. Member는 빠진 행만 만들고 사찰 상태를 복사하지 않으므로 `sourceVersion`으로 순서를 거르지 않습니다.
 
-- 토픽은 `TEMPLE_EVENT_TOPIC`(기본값 `nirvana.temple.temple`), 컨슈머 그룹은 `MEMBER_TEMPLE_EVENT_GROUP_ID`(기본값 `member-temple-membership`)로 설정합니다. 토픽은 Temple 발행 코드와 같은 값이며, 팀 토픽 이름 규칙(D-1)이 정해지면 Temple과 함께 바꿉니다. 레코드 키는 `payload.templeUuid`와 같아야 합니다.
+- 토픽은 `TEMPLE_EVENT_TOPIC`(기본값 `nirvana.temple.temple-upserted`), 컨슈머 그룹은 `MEMBER_TEMPLE_EVENT_GROUP_ID`(기본값 `member-temple-membership`)로 설정합니다. 토픽은 통합본 7번 이름이며 Temple 발행 코드와 같은 값입니다. 레코드 키는 `payload.templeUuid`와 같아야 합니다.
 - 처리 기록(`processedEvents`), OWNER 소속, 역할별 권한을 한 트랜잭션에서 저장합니다. 같은 `eventId`는 무시합니다.
 - 같은 사찰 이벤트가 다시 오면 이미 있는 행은 바꾸지 않고 빠진 행만 만듭니다. OWNER가 바꾼 권한 값은 그대로 둡니다.
 - 기본 권한은 명세 'Member 기본 권한' 시트 값입니다. TRAINEE는 조회 권한만 받습니다.
