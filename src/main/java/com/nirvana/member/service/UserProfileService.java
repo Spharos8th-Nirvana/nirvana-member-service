@@ -6,6 +6,7 @@ import com.nirvana.member.dto.event.EventEnvelope;
 import com.nirvana.member.dto.event.ProfileCreated;
 import com.nirvana.member.dto.event.UserProfileUpdated;
 import com.nirvana.member.dto.result.ProfileResult;
+import com.nirvana.member.dto.response.UserProfileNameResponse;
 import com.nirvana.member.domain.UserProfile;
 import com.nirvana.member.exception.ErrorCode;
 import com.nirvana.member.exception.ProfileException;
@@ -19,6 +20,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -62,6 +64,13 @@ public class UserProfileService {
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactionManager);
         this.transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    public List<UserProfileNameResponse> findNames(List<UUID> userUuids) {
+        var ids = userUuids.stream().map(UUID::toString).toList();
+        return profiles.findAllByUserUuidInAndDeletedAtIsNull(ids).stream()
+                .map(profile -> new UserProfileNameResponse(profile.getUserUuid(), profile.getName()))
+                .toList();
     }
 
     /**
