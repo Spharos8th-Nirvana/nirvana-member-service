@@ -83,7 +83,7 @@ class ProfileCreationListenerTest {
         order.verify(profiles).saveAndFlush(argThat(profile -> profile.getUserUuid().toString().equals(USER_UUID)
                 && profile.getName().equals("테스트 회원") && profile.getCountryCode().equals("KR")
                 && profile.getNickname().matches("순례자[0-9]{6}")));
-        order.verify(outbox).save(any(OutboxEvent.class));
+        order.verify(outbox, times(2)).save(any(OutboxEvent.class));
         order.verify(transactions).commit(any());
         verify(transactions, times(1)).getTransaction(any());
         verify(transactions, never()).rollback(any());
@@ -93,10 +93,7 @@ class ProfileCreationListenerTest {
     void writesCompletionInAuthContractFormat() throws Exception {
         listener.receive(record(EVENT));
 
-        var saved = ArgumentCaptor.forClass(OutboxEvent.class);
-        verify(outbox).save(saved.capture());
-        var event = saved.getValue();
-        assertThat(event.getEventType()).isEqualTo("ProfileCreated");
+        var event = savedOutboxEvent("ProfileCreated");
         assertThat(event.getAggregateType()).isEqualTo("PROFILE");
         assertThat(event.getAggregateUuid()).isEqualTo(USER_UUID);
         assertThat(event.getStatus()).isEqualTo(OutboxEvent.Status.PENDING);
@@ -114,6 +111,27 @@ class ProfileCreationListenerTest {
         assertThat(payload.path("userUuid").stringValue()).isEqualTo(USER_UUID);
         assertThat(payload.path("requestEventId").stringValue()).isEqualTo(EVENT_ID);
         assertThat(payload.size()).isEqualTo(2);
+    }
+
+    @Test
+    void writesFirstNicknameEventForCommunityWhenProfileIsCreated() throws Exception {
+        listener.receive(record(EVENT));
+
+        var event = savedOutboxEvent("UserProfileUpdated");
+        assertThat(event.getAggregateType()).isEqualTo("PROFILE");
+        assertThat(event.getAggregateUuid()).isEqualTo(USER_UUID);
+        assertThat(event.getStatus()).isEqualTo(OutboxEvent.Status.PENDING);
+        assertThat(event.getCreatedAt()).isEqualTo(NOW);
+        var message = json.readTree(event.getPayload());
+        assertThat(message.path("eventId").stringValue()).isEqualTo(event.getEventId());
+        assertThat(message.path("eventType").stringValue()).isEqualTo("UserProfileUpdated");
+        assertThat(message.path("occurredAt").stringValue()).isEqualTo("2026-12-02T01:00:00Z");
+        var payload = message.path("payload");
+        assertThat(payload.path("userUuid").stringValue()).isEqualTo(USER_UUID);
+        assertThat(payload.path("nickname").stringValue()).matches("순례자[0-9]{6}");
+        assertThat(payload.path("sourceVersion").longValue())
+                .isEqualTo(NOW.toInstant(ZoneOffset.UTC).toEpochMilli() * 1_000);
+        assertThat(payload.size()).isEqualTo(3);
     }
 
     @Test
@@ -142,7 +160,8 @@ class ProfileCreationListenerTest {
         listener.receive(record(EVENT));
 
         verify(profiles, times(1)).saveAndFlush(any());
-        verify(outbox, times(2)).save(any(OutboxEvent.class));
+        verify(outbox, times(2)).save(argThat(event -> event.getEventType().equals("ProfileCreated")));
+        verify(outbox, times(1)).save(argThat(event -> event.getEventType().equals("UserProfileUpdated")));
     }
 
     @Test
@@ -166,6 +185,7 @@ class ProfileCreationListenerTest {
         verify(processedEvents).insertIfAbsent(OTHER_EVENT_ID, "ProfileCreationRequested", NOW);
         verify(profiles, never()).saveAndFlush(any());
         verify(outbox).save(argThat(event -> event.getPayload().contains(OTHER_EVENT_ID)));
+        verify(outbox, never()).save(argThat(event -> event.getEventType().equals("UserProfileUpdated")));
     }
 
     @Test
@@ -184,7 +204,7 @@ class ProfileCreationListenerTest {
         verify(processedEvents, times(2)).insertIfAbsent(EVENT_ID, "ProfileCreationRequested", NOW);
         verify(transactions, times(1)).rollback(any());
         verify(transactions, times(1)).commit(any());
-        verify(outbox, times(1)).save(any(OutboxEvent.class));
+        verify(outbox, times(2)).save(any(OutboxEvent.class));
     }
 
     @Test
@@ -203,6 +223,13 @@ class ProfileCreationListenerTest {
         assertThrows(InvalidEventException.class,
                 () -> listener.receive(record(EVENT.replace("\"kr\"", "\"zz\""))));
         verifyNoInteractions(profiles, outbox);
+    }
+
+    private OutboxEvent savedOutboxEvent(String eventType) {
+        var saved = ArgumentCaptor.forClass(OutboxEvent.class);
+        verify(outbox, times(2)).save(saved.capture());
+        return saved.getAllValues().stream().filter(event -> event.getEventType().equals(eventType))
+                .findFirst().orElseThrow();
     }
 
     private static ConsumerRecord<String, String> record(String body) {

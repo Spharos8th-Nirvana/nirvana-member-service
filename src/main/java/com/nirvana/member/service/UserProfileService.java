@@ -65,7 +65,7 @@ public class UserProfileService {
     }
 
     /**
-     * 가입 이벤트로 프로필을 만들고 완료 이벤트를 outbox에 기록한다 (MEM-01).
+     * 가입 이벤트로 프로필을 만들고 완료 이벤트와 첫 닉네임 이벤트를 outbox에 기록한다 (MEM-01·39).
      * 시도마다 한 트랜잭션에서 처리 기록·프로필·outbox를 함께 커밋하고, 닉네임이 겹치면 전체를 롤백한 뒤 다시 시도한다.
      */
     public void createFromSignup(SignupProfileCommand command) {
@@ -100,6 +100,9 @@ public class UserProfileService {
             }
             profiles.saveAndFlush(new UserProfile(command.userUuid(), command.name().strip(), nickname,
                     command.countryCode()));
+            // Community가 첫 닉네임 사본을 갖도록 생성할 때 한 번만 알린다. 재처리 때 다시 내면 닉네임 변경과 겹쳐
+            // 옛 닉네임이 늦은 sourceVersion으로 나갈 수 있으므로 내지 않는다 (MEM-39, 결정 40).
+            recordNicknameChange(command.userUuid(), nickname);
         }
         // 같은 요청이 다시 왔다면 Auth가 완료 이벤트를 받지 못한 것이므로, 대기 중인 건이 없을 때 새로 등록한다 (AUTH-19 ⑤).
         if (!outbox.existsByAggregateUuidAndEventTypeAndStatus(userUuid, ProfileCreated.TYPE,
