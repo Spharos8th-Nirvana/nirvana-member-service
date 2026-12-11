@@ -136,7 +136,7 @@ class ProfileCreationListenerTest {
 
     @Test
     void readsLegacyFlatFormatFromLegacyTopicDuringTransition() {
-        listener.receive(new ConsumerRecord<>("nirvana.auth.user", 0, 0L, USER_UUID, LEGACY_FLAT_EVENT));
+        listener.receive(new ConsumerRecord<>("nirvana.auth.profile-creation-requested", 0, 0L, USER_UUID, LEGACY_FLAT_EVENT));
 
         verify(processedEvents).insertIfAbsent(EVENT_ID, "ProfileCreationRequested", NOW);
         verify(profiles).saveAndFlush(argThat(profile -> profile.getUserUuid().toString().equals(USER_UUID)

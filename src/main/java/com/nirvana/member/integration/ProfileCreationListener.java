@@ -12,8 +12,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * Auth의 가입 프로필 생성 요청을 받는다 (통합본 1번).
- * 전환 기간에는 새 토픽과 옛 토픽을 함께 구독하고, 봉투와 옛 평면 형식을 모두 읽는다(payload 객체가 있으면 봉투).
- * Auth가 봉투·새 토픽으로 바꾸고 옛 토픽 lag이 0이 되면 옛 토픽 구독과 평면 형식 읽기를 지운다.
+ * 봉투와 기존 평면 형식을 읽는다.
  */
 @Component
 @RequiredArgsConstructor
@@ -22,7 +21,7 @@ class ProfileCreationListener {
     private final Validator validator;
     private final UserProfileService profiles;
 
-    @KafkaListener(topics = {"${member.profile-events.topic}", "${member.profile-events.legacy-topic}"},
+    @KafkaListener(topics = "${member.profile-events.topic}",
             groupId = "${member.profile-events.group-id}")
     void receive(ConsumerRecord<String, String> record) {
         if (record.value() == null) {
