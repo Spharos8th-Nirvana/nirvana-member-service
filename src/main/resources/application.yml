@@ -5,10 +5,8 @@ server:
 
 member:
   # 가입 프로필 생성 요청을 받는 토픽(통합본 1번), 생성 완료를 보내는 토픽(2번), 닉네임 변경을 보내는 토픽(4번), 요청을 소비하는 그룹
-  # legacy-topic: Auth가 새 토픽으로 바꾸기 전까지 함께 구독하는 옛 토픽. 옛 토픽 lag 0을 확인한 뒤 지운다
   profile-events:
     topic: ${AUTH_PROFILE_CREATION_REQUESTED_TOPIC:nirvana.auth.profile-creation-requested}
-    legacy-topic: ${AUTH_USER_TOPIC:nirvana.auth.user}
     completed-topic: ${MEMBER_PROFILE_COMPLETED_TOPIC:nirvana.member.profile-created}
     updated-topic: ${MEMBER_PROFILE_UPDATED_TOPIC:nirvana.member.user-profile-updated}
     group-id: ${MEMBER_PROFILE_EVENT_GROUP_ID:member-profile-creation}
@@ -83,6 +81,12 @@ spring:
 eureka:
   client:
     enabled: false   # 로컬에서는 Eureka 없이 실행 (서버는 aws 프로필에서 켠다)
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus   # Prometheus가 서비스 포트로 /actuator/prometheus를 수집한다.
 
 # 기본값은 OpenAPI 문서와 Swagger UI 비활성화
 springdoc:

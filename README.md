@@ -75,7 +75,7 @@ DB 접속 시간대는 UTC로 고정합니다(팀 컨벤션 04·08). 접속 속�
 Member는 Auth의 `ProfileCreationRequested` 이벤트를 받아 이름, 선택 국가 코드, 자동 생성한 기본 닉네임을 저장합니다. 일반 회원 프로필은 이 이벤트로만 만들어지며, 예전 내부 생성 API(`POST /internal/profiles/{userUuid}`)는 삭제했습니다. 동일 사용자 UUID의 프로필이 이미 있으면 기존 프로필을 유지합니다.
 
 - Kafka 접속은 `KAFKA_BOOTSTRAP_SERVERS`로 지정합니다. 기본값은 `localhost:9092`입니다.
-- 토픽은 `AUTH_PROFILE_CREATION_REQUESTED_TOPIC`(기본값 `nirvana.auth.profile-creation-requested`)입니다. Auth가 봉투·새 토픽으로 바꾸는 동안에는 옛 토픽 `AUTH_USER_TOPIC`(기본값 `nirvana.auth.user`)도 함께 구독하고, `payload` 객체가 없는 옛 평면 형식도 읽습니다. 옛 토픽 lag이 0이 되면 둘 다 지웁니다.
+- 토픽은 `AUTH_PROFILE_CREATION_REQUESTED_TOPIC`(기본값 `nirvana.auth.profile-creation-requested`)입니다. 기존 평면 형식의 요청도 처리합니다.
 - 컨슈머 그룹은 `MEMBER_PROFILE_EVENT_GROUP_ID`로 설정합니다. 기본값은 `member-profile-creation`입니다.
 - 레코드 키는 `payload.userUuid`와 같아야 합니다. 실패 처리는 [소비 실패 처리](#소비-실패-처리)를 따릅니다.
 - 처리 기록(`processedEvents`), 프로필, 완료 이벤트(`outboxEvents`의 `ProfileCreated`)를 한 트랜잭션에서 저장합니다. 닉네임이 겹치면 전체를 롤백하고 최대 5회 다시 시도합니다.
@@ -165,6 +165,11 @@ Temple과 Booking 등 다른 서비스가 운영자 요청을 인가할 때 호�
 `action`은 권한 컬럼 19개(`templeRead`, `programRead`, `programCreate`, `programUpdate`, `programStatusUpdate`, `scheduleRead`, `scheduleCreate`, `scheduleUpdate`, `scheduleStatusUpdate`, `bookingRead`, `bookingCancel`, `bookingAttendance`, `paymentRead`, `refundRead`, `reviewRead`, `reviewManage`, `stampRead`, `stampUpdate`, `noticeManage`)와 OWNER 전용 7개(`templeUpdate`, `templeStatusUpdate`, `templeCapacityUpdate`, `staffCreate`, `staffDelete`, `staffRoleUpdate`, `rolePermissionUpdate`)입니다. 이 밖의 값은 `400 INVALID_REQUEST`입니다. 사찰 운영 상태는 상태를 가진 Temple이 확인합니다.
 
 `GET /internal/operators/{operatorUuid}/membership`은 운영자의 현재 소속 `templeUuid`와 `role`을 돌려줍니다. 소속이 없으면 `404 MEMBERSHIP_NOT_FOUND`입니다.
+
+## 메트릭 수집 (Prometheus)
+
+- `GET /actuator/prometheus`를 서비스 포트로 노출합니다(actuator는 `health`, `prometheus`만 열림). Prometheus 수집 대상은 `<서버 주소>:<서비스 포트>`, `metrics_path: /actuator/prometheus`입니다.
+- 이 경로는 내부 인증 필터를 거치지 않으므로, 서버 포트가 외부에 열려 있으면 보안 그룹으로 Prometheus 서버만 허용해야 합니다.
 
 ## 빌드·테스트
 
