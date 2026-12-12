@@ -166,6 +166,11 @@ Temple과 Booking 등 다른 서비스가 운영자 요청을 인가할 때 호�
 
 `GET /internal/operators/{operatorUuid}/membership`은 운영자의 현재 소속 `templeUuid`와 `role`을 돌려줍니다. 소속이 없으면 `404 MEMBERSHIP_NOT_FOUND`입니다.
 
+## 메트릭 수집 (Prometheus)
+
+- `GET /actuator/prometheus`를 서비스 포트로 노출합니다(actuator는 `health`, `prometheus`만 열림). Prometheus 수집 대상은 `<서버 주소>:<서비스 포트>`, `metrics_path: /actuator/prometheus`입니다.
+- 이 경로는 내부 인증 필터를 거치지 않으므로, 서버 포트가 외부에 열려 있으면 보안 그룹으로 Prometheus 서버만 허용해야 합니다.
+
 ## 빌드·테스트
 
 macOS, Linux, Windows Git Bash:
